@@ -634,7 +634,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v385";
+  window.__IBASE_BUILD = "v386";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -3757,7 +3757,7 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v385"), /*#__PURE__*/React.createElement(React.Fragment, null,
+  }, "version: v386"), /*#__PURE__*/React.createElement(React.Fragment, null,
   /*#__PURE__*/React.createElement("label", {
     style: labelSt
   }, "Email"), /*#__PURE__*/React.createElement("input", {
@@ -4444,6 +4444,7 @@ function DashboardTab({
     data: compData,
     donut: true
   }))), /*#__PURE__*/React.createElement("div", {
+    "data-ib-nohover": "1", // v386: Maintenance Alerts — highlight only, no hover replay
     style: cardSt
   }, /*#__PURE__*/React.createElement(ITable, {
     headerNode: /*#__PURE__*/React.createElement("div", {
@@ -20073,6 +20074,7 @@ function ibHoverAnimate(card) {
     if (!card || !card.animate || card.__ibHovBusy) return 0;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
     if (document.body.classList.contains("ib-anim-content-none") || card.closest(".ib-modal-card")) return 0;
+    if (card.closest("[data-ib-nohover]")) return 0; // v386: opted out (e.g. Dashboard Maintenance Alerts)
     const anims = [];
     let bi = 0;
     card.querySelectorAll(".ib-anim-barrect").forEach(rc => {
@@ -20150,6 +20152,7 @@ function ibHoverOver(e) {
     if (!root || !t || !t.closest) return;
     const card = t.closest('div[style*="var(--c-card)"], .ib-labcard');
     if (!card || !root.contains(card)) return;
+    if (card.closest("[data-ib-nohover]")) return; // v386: highlight only, no replay
     if (e.relatedTarget && card.contains(e.relatedTarget)) return; // still inside the same card
     ibHoverAnimate(card);
   } catch (err) {}
