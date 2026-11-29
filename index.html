@@ -634,7 +634,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v384";
+  window.__IBASE_BUILD = "v385";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -3757,7 +3757,7 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v384"), /*#__PURE__*/React.createElement(React.Fragment, null,
+  }, "version: v385"), /*#__PURE__*/React.createElement(React.Fragment, null,
   /*#__PURE__*/React.createElement("label", {
     style: labelSt
   }, "Email"), /*#__PURE__*/React.createElement("input", {
@@ -4362,7 +4362,7 @@ function DashboardTab({
   const compData = [{ label: "Compliant", value: Math.max(activeN - overdue, 0), color: "#10b981" }, { label: "Overdue", value: overdue, color: "#ef4444" }].filter(d => d.value > 0);
   // maintenance alerts — rendered through the shared table kit
   const urgent = flagged.filter(x => x.flag !== "OK");
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", { onMouseOver: ibHoverOver }, /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 14,
@@ -10845,7 +10845,7 @@ function AnalyticsTab({
     boxSizing: "border-box",
     cursor: "pointer"
   };
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", { onMouseOver: ibHoverOver }, /*#__PURE__*/React.createElement("div", {
     style: {
       marginBottom: 14
     }
@@ -14593,6 +14593,13 @@ function OvertimeTab({
   const visibleEngineers = engineerNames.length ? engineerNames : myName ? [myName] : [];
   const [selectedEng, setSelectedEng] = useState("__all__");
   const [period, setPeriod] = useState("__allhist__");
+  // v385: Overtime analytics — chart type per card + show/hide (remembered on this browser)
+  const [otChTime, setOtChTime] = useState("bar");
+  const [otChKind, setOtChKind] = useState("pie");
+  const [otChStat, setOtChStat] = useState("pie");
+  const [otChEmp, setOtChEmp] = useState("bar");
+  const [otChOpen, setOtChOpen] = useState(() => { try { return localStorage.getItem("ibase_ot_charts_open") !== "0"; } catch (e) { return true; } });
+  useEffect(() => { try { localStorage.setItem("ibase_ot_charts_open", otChOpen ? "1" : "0"); } catch (e) {} }, [otChOpen]);
   const [otFrom, setOtFrom] = useState("");
   const [otTo, setOtTo] = useState("");
   const ledgers = useMemo(() => {
@@ -15920,7 +15927,47 @@ function OvertimeTab({
       color: "var(--c-text4)",
       cursor: "pointer"
     }
-  }, "✕")))), !isMgr && !myName && /*#__PURE__*/React.createElement("div", {
+  }, "✕")))), (() => {
+    // v385: 📊 Overtime analytics — follows the Employee and Period pickers above.
+    const names = selectedEng === "__all__" ? visibleEngineers : [selectedEng];
+    const dd = [];
+    names.forEach(n => daysInPeriod(n).forEach(d => { if ((Number(d.otHours) || 0) > 0) dd.push({ d: d, n: n }); }));
+    const r2 = x => Math.round(x * 100) / 100;
+    const MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const keys = dd.map(x => String(x.d.date).slice(0, 10)).sort();
+    const spanDays = keys.length ? (new Date(keys[keys.length - 1]) - new Date(keys[0])) / 86400000 : 0;
+    const byDay = spanDays <= 62;
+    const tMap = {};
+    dd.forEach(x => {
+      const k2 = String(x.d.date).slice(0, 10);
+      const gk = byDay ? k2 : k2.slice(0, 7);
+      tMap[gk] = (tMap[gk] || 0) + (Number(x.d.otHours) || 0);
+    });
+    const tKeys = Object.keys(tMap).sort().slice(-24);
+    const timeData = tKeys.map((gk, i) => ({ label: byDay ? MO[+gk.slice(5, 7) - 1] + " " + (+gk.slice(8, 10)) : MO[+gk.slice(5, 7) - 1] + " ’" + gk.slice(2, 4), value: r2(tMap[gk]), color: CHART_PALETTE[i % CHART_PALETTE.length] }));
+    const kind = { "Workday (after hours)": 0, "Rest day": 0, "Holiday": 0 };
+    dd.forEach(x => { const h = Number(x.d.otHours) || 0; if (x.d.isHoliday) kind["Holiday"] += h; else if (x.d.restDay) kind["Rest day"] += h; else kind["Workday (after hours)"] += h; });
+    const KIND_C = { "Workday (after hours)": "#38bdf8", "Rest day": "#a78bfa", "Holiday": "#fb7185" };
+    const kindData = Object.keys(kind).filter(k3 => kind[k3] > 0).map(k3 => ({ label: k3, value: r2(kind[k3]), color: KIND_C[k3] }));
+    const st = { "Approved — cash": 0, "Approved — offset": 0, "Pending": 0, "Not filed": 0, "Not approved": 0 };
+    dd.forEach(x => {
+      const h = Number(x.d.otHours) || 0, a = appMap[x.n + "|" + x.d.date];
+      if (!a) { st["Not filed"] += h; return; }
+      const rc = Number(a.cashHours) || 0, ro = Number(a.offsetHours) || 0;
+      if (a.status === "pending") { st["Pending"] += rc + ro || h; return; }
+      const ac = Number(a.apCash) || 0, ao = Number(a.apOffset) || 0;
+      st["Approved — cash"] += ac; st["Approved — offset"] += ao;
+      st["Not approved"] += Math.max(0, rc + ro - (ac + ao));
+    });
+    const ST_C = { "Approved — cash": "#34d399", "Approved — offset": "#a78bfa", "Pending": "#fbbf24", "Not filed": "#94a3b8", "Not approved": "#f87171" };
+    const statData = Object.keys(st).filter(k3 => st[k3] > 0).map(k3 => ({ label: k3, value: r2(st[k3]), color: ST_C[k3] }));
+    const eMap = {};
+    dd.forEach(x => { eMap[x.n] = (eMap[x.n] || 0) + (Number(x.d.otHours) || 0); });
+    const empData = Object.keys(eMap).sort((a3, b3) => eMap[b3] - eMap[a3]).slice(0, 12).map((n3, i) => ({ label: n3, value: r2(eMap[n3]), color: CHART_PALETTE[i % CHART_PALETTE.length] }));
+    const totalOt = r2(dd.reduce((a4, x) => a4 + (Number(x.d.otHours) || 0), 0));
+    const card = (title, type, setType, data, donut) => /*#__PURE__*/React.createElement(CardWithToggle, { title: title, chartType: type, setChartType: setType }, data.length ? /*#__PURE__*/React.createElement(FlexChart, { type: type, data: data, donut: donut }) : /*#__PURE__*/React.createElement("div", { style: { fontSize: 12, color: "var(--c-text4)", padding: "24px 0", textAlign: "center" } }, "No overtime hours here."));
+    return /*#__PURE__*/React.createElement("div", { className: "ib-ot-charts", style: { marginBottom: 16 } }, /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: otChOpen ? 10 : 0 } }, /*#__PURE__*/React.createElement("div", { style: { fontSize: 14, fontWeight: 900 } }, "📊 Overtime analytics"), /*#__PURE__*/React.createElement("span", { style: { fontSize: 11.5, color: "var(--c-text4)" } }, (selectedEng === "__all__" ? "All employees" : selectedEng) + " · " + periodLabel + " · " + totalOt.toFixed(2) + " OT hrs on " + dd.length + " day" + (dd.length === 1 ? "" : "s")), /*#__PURE__*/React.createElement("button", { onClick: () => setOtChOpen(v => !v), title: "Show or hide the overtime charts (remembered on this browser)", style: { ...btnSt("var(--c-border)", "var(--c-text2)"), padding: "4px 10px", fontSize: 11, marginLeft: "auto" } }, otChOpen ? "▴ Hide charts" : "▾ Show charts")), otChOpen ? (dd.length ? /*#__PURE__*/React.createElement("div", { onMouseOver: ibHoverOver, style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))", gap: 14 } }, card(byDay ? "OT Hours by Day" : "OT Hours by Month", otChTime, setOtChTime, timeData, false), card("OT Hours by Day Type", otChKind, setOtChKind, kindData, true), card("OT Hours by Application Status", otChStat, setOtChStat, statData, true), names.length > 1 ? card("OT Hours by Employee", otChEmp, setOtChEmp, empData, true) : null) : /*#__PURE__*/React.createElement("div", { style: { ...cardSt, marginBottom: 0, fontSize: 12, color: "var(--c-text4)", textAlign: "center" } }, "No overtime hours in this selection — pick another employee or period above.")) : null);
+  })(), !isMgr && !myName && /*#__PURE__*/React.createElement("div", {
     style: cardSt
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -19904,7 +19951,7 @@ function ibWobbleContent(pane) {
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
     (pane.__ibWob || []).forEach(a => { try { a.cancel(); } catch (e) {} });
     if (pane.__ibWobRaf) cancelAnimationFrame(pane.__ibWobRaf);
-    if (pane.__ibWobTxt) pane.__ibWobTxt.forEach(t => { if (t.n.nodeValue === t.last) t.n.nodeValue = t.orig; });
+    if (pane.__ibWobTxt) pane.__ibWobTxt.forEach(t => { if (t.n.nodeValue === t.last) t.n.nodeValue = t.orig; delete t.n.__ibCount; });
     const anims = [];
     pane.__ibWob = anims; pane.__ibWobTxt = null;
     if (pane.querySelector(".ib-modal-card")) return 0; // an open dialog must never move
@@ -19975,17 +20022,19 @@ function ibWobbleContent(pane) {
         while ((n = w.nextNode()) && seen < 400 && txt.length < 24) {
           seen++;
           const raw = n.nodeValue, t = raw.trim();
+          if (n.__ibCount) continue; // already counting (hover replay)
           if (!t || t.length > 14 || /[:\/]/.test(t)) continue;
           const m = /^([^\d\-]{0,3})(-?\d[\d,]*(?:\.\d+)?)([^\d]{0,4})$/.exec(t);
           if (!m) continue;
           const p = n.parentElement;
-          if (!p || p.closest("input,textarea,select,button,svg")) continue;
+          if (!p || p.closest("input,textarea,select,button")) continue;
           const fs = parseFloat(getComputedStyle(p).fontSize) || 0;
           if (fs < 18) continue;
           const val = parseFloat(m[2].replace(/,/g, ""));
           if (!isFinite(val) || val === 0) continue;
           const dec = (m[2].split(".")[1] || "").length;
           const lead = raw.slice(0, raw.indexOf(t)), trail = raw.slice(raw.indexOf(t) + t.length);
+          n.__ibCount = 1;
           txt.push({ n: n, orig: raw, last: raw, val: val, dec: dec, com: m[2].indexOf(",") >= 0, pre: lead + m[1], suf: m[3] + trail, d: d + 80 });
         }
       }
@@ -19998,9 +20047,9 @@ function ibWobbleContent(pane) {
         let live = 0;
         txt.forEach(t => {
           if (t.done) return;
-          if (t.n.nodeValue !== t.last) { t.done = true; return; } // React updated it: its value wins
+          if (t.n.nodeValue !== t.last) { t.done = true; delete t.n.__ibCount; return; } // React updated it: its value wins
           const q = Math.max(0, Math.min(1, (now - t0 - t.d) / 900));
-          if (q >= 1) { t.n.nodeValue = t.orig; t.last = t.orig; t.done = true; return; }
+          if (q >= 1) { t.n.nodeValue = t.orig; t.last = t.orig; t.done = true; delete t.n.__ibCount; return; }
           const e = 1 - Math.pow(1 - q, 3);
           const v = fmt(t.val * e, t);
           t.n.nodeValue = v; t.last = v; live++;
@@ -20013,6 +20062,97 @@ function ibWobbleContent(pane) {
     }
     return anims.length + txt.length;
   } catch (e) { return 0; }
+}
+// v385: HOVER REPLAY — when the pointer enters a card on the Dashboard, Analytics or the Overtime
+// charts, the card's contents animate again: bars regrow with a bounce, lines redraw, pies/gauges spin,
+// big numbers count up; cards without charts get a light ripple through their contents.
+// Transform / opacity only (layout never moves); the hover highlight stays as it is.
+// Off when Animations → Tab content = None, or the device asks for reduced motion.
+function ibHoverAnimate(card) {
+  try {
+    if (!card || !card.animate || card.__ibHovBusy) return 0;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+    if (document.body.classList.contains("ib-anim-content-none") || card.closest(".ib-modal-card")) return 0;
+    const anims = [];
+    let bi = 0;
+    card.querySelectorAll(".ib-anim-barrect").forEach(rc => {
+      if (bi > 160) return;
+      const n = parseFloat(rc.style.getPropertyValue("--bi")) || bi;
+      bi++;
+      anims.push(rc.animate([
+        { transform: "scaleY(0)" }, { offset: 0.55, transform: "scaleY(1.1)" }, { offset: 0.75, transform: "scaleY(.96)" },
+        { offset: 0.9, transform: "scaleY(1.015)" }, { transform: "scaleY(1)" }
+      ], { duration: 640, delay: Math.min(n * 30, 450), easing: "ease-out", fill: "backwards" }));
+    });
+    card.querySelectorAll(".ib-anim-linepath").forEach(p => anims.push(p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 720, easing: "ease-out", fill: "backwards" })));
+    card.querySelectorAll(".ib-anim-linefill").forEach(p => anims.push(p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 520, delay: 220, easing: "ease", fill: "backwards" })));
+    card.querySelectorAll("svg").forEach(sv => {
+      if (sv.querySelector(".ib-anim-barrect, .ib-anim-linepath")) return;
+      const sr = sv.getBoundingClientRect();
+      if (sr.width < 60 || sr.height < 60) return; // icons stay still
+      anims.push(sv.animate([
+        { transform: "rotate(-18deg) scale(.86)", opacity: 0.5 }, { offset: 0.55, transform: "rotate(3deg) scale(1.04)", opacity: 1 },
+        { offset: 0.8, transform: "rotate(-1deg) scale(.99)" }, { transform: "none", opacity: 1 }
+      ], { duration: 680, easing: "ease-out" }));
+    });
+    // big numbers count up (skips any number another animation is already counting)
+    const txt = [];
+    const w = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    let n, seen = 0;
+    while ((n = w.nextNode()) && seen < 300 && txt.length < 12) {
+      seen++;
+      if (n.__ibCount) continue;
+      const raw = n.nodeValue, t = raw.trim();
+      if (!t || t.length > 14 || /[:\/]/.test(t)) continue;
+      const m = /^([^\d\-]{0,3})(-?\d[\d,]*(?:\.\d+)?)([^\d]{0,4})$/.exec(t);
+      if (!m) continue;
+      const pe = n.parentElement;
+      if (!pe || pe.closest("input,textarea,select,button")) continue; // big SVG numbers (donut totals) count too
+      if ((parseFloat(getComputedStyle(pe).fontSize) || 0) < 18) continue;
+      const val = parseFloat(m[2].replace(/,/g, ""));
+      if (!isFinite(val) || val === 0) continue;
+      const lead = raw.slice(0, raw.indexOf(t)), trail = raw.slice(raw.indexOf(t) + t.length);
+      n.__ibCount = 1;
+      txt.push({ n: n, orig: raw, last: raw, val: val, dec: (m[2].split(".")[1] || "").length, com: m[2].indexOf(",") >= 0, pre: lead + m[1], suf: m[3] + trail });
+    }
+    if (txt.length) {
+      const fmt = (v, t2) => { let s2 = v.toFixed(t2.dec); if (t2.com) { const ps = s2.split("."); ps[0] = ps[0].replace(/\B(?=(\d{3})+(?!\d))/g, ","); s2 = ps.join("."); } return t2.pre + s2 + t2.suf; };
+      const t0 = performance.now();
+      const step = now => {
+        let live = 0;
+        txt.forEach(t2 => {
+          if (t2.done) return;
+          if (t2.n.nodeValue !== t2.last) { t2.done = true; delete t2.n.__ibCount; return; } // React updated it: its value wins
+          const q = Math.min(1, (now - t0) / 650);
+          if (q >= 1) { t2.n.nodeValue = t2.orig; t2.last = t2.orig; t2.done = true; delete t2.n.__ibCount; return; }
+          const v = fmt(t2.val * (1 - Math.pow(1 - q, 3)), t2);
+          t2.n.nodeValue = v; t2.last = v; live++;
+        });
+        if (live) requestAnimationFrame(step);
+      };
+      txt.forEach(t2 => { const v = fmt(0, t2); t2.n.nodeValue = v; t2.last = v; });
+      requestAnimationFrame(step);
+    }
+    if (!anims.length && !txt.length) {
+      const vh = window.innerHeight || 800;
+      const rows = Array.from(card.querySelectorAll("tbody tr")).filter(tr => { const r = tr.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < vh; }).slice(0, 10);
+      if (rows.length) rows.forEach((tr, i) => anims.push(tr.animate([{ opacity: 0.35, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: i * 22, easing: "ease-out" })));
+      else Array.from(card.children).slice(0, 6).forEach((ch, i) => anims.push(ch.animate([{ opacity: 0.4, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: i * 40, easing: "ease-out" })));
+    }
+    if (anims.length || txt.length) { card.__ibHovBusy = true; setTimeout(() => { card.__ibHovBusy = false; }, 760); }
+    return anims.length + txt.length;
+  } catch (e) { return 0; }
+}
+// Delegated handler for a tab's root: fires once each time the pointer ENTERS a card.
+function ibHoverOver(e) {
+  try {
+    const root = e.currentTarget, t = e.target;
+    if (!root || !t || !t.closest) return;
+    const card = t.closest('div[style*="var(--c-card)"], .ib-labcard');
+    if (!card || !root.contains(card)) return;
+    if (e.relatedTarget && card.contains(e.relatedTarget)) return; // still inside the same card
+    ibHoverAnimate(card);
+  } catch (err) {}
 }
 function ibWobblePane() {
   try {
