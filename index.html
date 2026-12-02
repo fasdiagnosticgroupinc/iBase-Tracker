@@ -642,11 +642,13 @@
   .ib-siderail{bottom:var(--ib-vvb,0px)!important} /* sits on the visible bottom edge even when the page is a little wider than the phone */
   .ib-siderail:not(.ib-dock-open){width:auto!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important;height:auto!important;padding:2px 10px!important;border-radius:16px 16px 0 0!important;border:1px solid var(--c-border)!important;border-bottom:none!important;overflow:visible!important}
 }
-/* v391: resizable scroll boxes (Institutions cards, Logs) — draggable bottom-right corner */
+/* v391/v392: resizable scroll boxes (Institutions table, Logs) — draggable bottom-right corner */
 .ib-rs-grip{position:absolute;right:-13px;bottom:-11px;width:18px;height:18px;cursor:nwse-resize;touch-action:none;z-index:3;opacity:.6;transition:opacity .15s ease,transform .15s ease;
   background:linear-gradient(135deg,transparent 0 46%,var(--c-text4) 46% 54%,transparent 54% 64%,var(--c-text4) 64% 72%,transparent 72% 82%,var(--c-text4) 82% 90%,transparent 90%)}
 .ib-rs-grip:hover,.ib-rs-grip:active{opacity:1;transform:scale(1.15);background:linear-gradient(135deg,transparent 0 46%,var(--c-key) 46% 54%,transparent 54% 64%,var(--c-key) 64% 72%,transparent 72% 82%,var(--c-key) 82% 90%,transparent 90%)}
 @media (pointer:coarse){.ib-rs-grip{width:26px;height:26px;right:-16px;bottom:-14px}}
+.ib-rs-grip.ib-rs-in{right:4px;bottom:4px}
+@media (pointer:coarse){.ib-rs-grip.ib-rs-in{right:3px;bottom:3px}}
 /* v390: while closed the bar has no background at all — just the ••• (with a ring + shadow so it reads on any page).
    The bar's background comes back when it opens (mouse hover, or a click / tap on •••). */
 .ib-siderail:not(.ib-dock-open){background:transparent!important;border-color:transparent!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
@@ -662,7 +664,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v391";
+  window.__IBASE_BUILD = "v392";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -3800,7 +3802,7 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v391"), why ? /*#__PURE__*/React.createElement("div", {
+  }, "version: v392"), why ? /*#__PURE__*/React.createElement("div", {
     className: "ib-signout-notice", role: "status",
     style: { position: "relative", margin: "-12px 0 18px", padding: "10px 30px 10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.45, textAlign: "left", border: "1px solid " + (why.r === "manual" ? "#38bdf855" : "#fbbf2466"), background: why.r === "manual" ? "rgba(56,189,248,.10)" : "rgba(251,191,36,.10)", color: "var(--c-text2)" }
   }, /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: 12.5, color: why.r === "manual" ? "#38bdf8" : "#fbbf24", marginBottom: 2 } }, why.r === "idle" ? "\ud83d\udd12 Your session expired due to inactivity" : why.r === "manual" ? "\ud83d\udc4b You have been logged out" : "\ud83d\udd12 Your session has ended"), why.r === "idle" ? "You were signed out automatically after " + IB_IDLE_MIN + " minutes without activity, to keep iBase secure. Please sign in again." : why.r === "manual" ? "You signed out of iBase. Sign in again to continue." : "Please sign in again to continue.", /*#__PURE__*/React.createElement("span", { style: { display: "block", fontSize: 10.5, color: "var(--c-text5)", marginTop: 3 } }, "at " + fmtManilaTime(new Date(why.t)).replace(/:\d\d(\s?[AP]M)$/i, "$1") + " (Manila time)"), /*#__PURE__*/React.createElement("button", {
@@ -5042,11 +5044,11 @@ function LabsTab({
     style: {
       cursor: "pointer"
     }
-  }), "Show ", emptyLabs.length, " hidden laborator", emptyLabs.length === 1 ? "y" : "ies", " with no active machines"), view === "table" && /*#__PURE__*/React.createElement("div", {
+  }), "Show ", emptyLabs.length, " hidden laborator", emptyLabs.length === 1 ? "y" : "ies", " with no active machines"), view === "table" && /*#__PURE__*/React.createElement(IbResizeBox, {
+    sk: "inst_table", defH: "calc(100vh - 300px)", minH: 160, gripIn: true, // v392: drag the corner to show more rows
     style: {
       ...cardSt,
-      overflow: "auto",
-      maxHeight: "calc(100vh - 300px)"
+      overflow: "auto"
     }
   }, /*#__PURE__*/React.createElement(ITable, {
     headerNode: /*#__PURE__*/React.createElement("div", {
@@ -5174,14 +5176,14 @@ function LabsTab({
         fontSize: 11,
         color: "var(--c-text5)"
       }
-    }, "📍 ", lab.location || "—", lab.subRegion ? " · " + lab.subRegion : "")), /*#__PURE__*/React.createElement(IbResizeBox, {
-      sk: "card_" + lab.id, defH: 132, minH: 60, // v391: drag the corner to show more rows
+    }, "📍 ", lab.location || "—", lab.subRegion ? " · " + lab.subRegion : "")), /*#__PURE__*/React.createElement("div", {
       style: {
         borderTop: "1px solid var(--c-border2)",
         paddingTop: 8,
+        maxHeight: 132,
         overflowY: "auto"
       }
-    }, __rsH => /*#__PURE__*/React.createElement(React.Fragment, null, (instF || flagF ? (lab.machines || []).filter(matchesFilters) : lab.machines || []).slice(0, ibRowsFor(__rsH)).map(m => {
+    }, (instF || flagF ? (lab.machines || []).filter(matchesFilters) : lab.machines || []).slice(0, 8).map(m => {
       const f = pmFlag(m);
       return /*#__PURE__*/React.createElement("div", {
         key: m.id,
@@ -5224,8 +5226,7 @@ function LabsTab({
       // The card strip scrolls at ~7 visible rows anyway; building DOM for
       // EVERY machine (2,700+ across all cards) was the tab-entry stall.
       const __mn = (instF || flagF ? (lab.machines || []).filter(matchesFilters) : lab.machines || []).length;
-      const __lim = ibRowsFor(__rsH);
-      return __mn > __lim ? /*#__PURE__*/React.createElement("div", {
+      return __mn > 8 ? /*#__PURE__*/React.createElement("div", {
         key: "__more",
         style: {
           fontSize: 10.5,
@@ -5233,13 +5234,13 @@ function LabsTab({
           padding: "4px 0 1px",
           fontStyle: "italic"
         }
-      }, "+ " + (__mn - __lim) + " more machine(s) — drag the corner ⇲ or open the laboratory to see all") : null;
+      }, "+ " + (__mn - 8) + " more machine(s) — open the laboratory to see all") : null;
     })(), (lab.machines || []).length === 0 && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
         color: "var(--c-text5)"
       }
-    }, "No machines yet."))));
+    }, "No machines yet.")));
   }), shown.length === 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       color: "var(--c-text4)",
@@ -20892,8 +20893,7 @@ function ibExpandMerges(n, list) {
 // v388: right-click menu (rows / merge). Closes on Esc, an outside click, scroll or resize.
 // v391: a scroll box with a draggable bottom-right corner (mouse, pen or finger). The height the user
 // drags to is remembered per box in this browser; double-click the corner to go back to the default.
-function ibRowsFor(h) { return typeof h === "number" ? Math.max(8, Math.ceil(h / 18) + 2) : 8; }
-function IbResizeBox({ sk, defH, minH, style, children }) {
+function IbResizeBox({ sk, defH, minH, style, children, gripIn }) {
   const key = "ibase_rs_" + sk;
   const [h, setH] = React.useState(() => { try { const v = +localStorage.getItem(key); return v > 0 ? v : null; } catch (e) { return null; } });
   const box = React.useRef(null);
@@ -20916,7 +20916,7 @@ function IbResizeBox({ sk, defH, minH, style, children }) {
   return /*#__PURE__*/React.createElement("div", { className: "ib-rs-wrap", style: { position: "relative" } },
     /*#__PURE__*/React.createElement("div", { ref: box, className: "ib-rs-box", style: { ...(style || {}), boxSizing: "border-box", maxHeight: H } }, typeof children === "function" ? children(H) : children),
     /*#__PURE__*/React.createElement("div", {
-      className: "ib-rs-grip", role: "separator", "aria-orientation": "horizontal", "aria-label": "Drag to resize",
+      className: "ib-rs-grip" + (gripIn ? " ib-rs-in" : ""), role: "separator", "aria-orientation": "horizontal", "aria-label": "Drag to resize",
       title: "Drag to show more / fewer rows · double-click to reset",
       onPointerDown: start, onClick: e => e.stopPropagation(), onDoubleClick: reset
     }));
