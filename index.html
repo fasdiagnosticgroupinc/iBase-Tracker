@@ -626,12 +626,21 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<style id="ib-v388-dock">
-/* v388: only the CURRENT tab shows its icon until the pointer is over the tab bar; then every icon
-   pops back in (the tab animations are unchanged). Pointer devices only — touch screens keep all icons. */
-.ib-nav-glyph{display:inline-block;transition:opacity .22s ease,transform .38s cubic-bezier(.34,1.56,.64,1)}
-@media (hover:hover) and (pointer:fine){
-  .ib-siderail:not(:hover):not(:has(:focus-visible)) .ib-nav-btn:not(.ib-nav-active) .ib-nav-glyph{opacity:0;transform:scale(.35) translateY(6px)}
+<style id="ib-v389-dock">
+/* v389: the tab bar rests as a big ••• handle (more room on screen). Hover it — or tap / press Enter on it —
+   and the tabs pop out; picking a tab tucks them away again. All tab animations are unchanged. */
+.ib-nav-glyph{display:inline-block}
+.ib-dock-dots{display:none;align-items:center;justify-content:center;gap:7px;padding:10px 18px;background:transparent;border:none;cursor:pointer;color:var(--c-text2);border-radius:14px;transition:color .2s ease,transform .25s cubic-bezier(.34,1.56,.64,1)}
+.ib-dock-dots i{display:block;width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 8px color-mix(in srgb,currentColor 45%,transparent)}
+.ib-dock-dots:hover,.ib-dock-dots:focus-visible{color:var(--c-key);transform:scale(1.08)}
+.ib-siderail:not(.ib-dock-open)>.ib-nav-btn,.ib-siderail:not(.ib-dock-open)>.ib-wob-pill{display:none!important}
+.ib-siderail:not(.ib-dock-open)>.ib-dock-dots{display:flex}
+.ib-siderail.ib-dock-open>.ib-nav-btn{animation:ib-dock-pop .34s cubic-bezier(.34,1.56,.64,1) backwards;animation-delay:calc(var(--ib-i,0)*22ms)}
+@keyframes ib-dock-pop{from{opacity:0;transform:translateY(12px) scale(.55)}}
+/* phones: the full-width bottom bar shrinks to a small centred ••• tab while closed */
+@media (max-width:700px){
+  .ib-siderail{bottom:var(--ib-vvb,0px)!important} /* sits on the visible bottom edge even when the page is a little wider than the phone */
+  .ib-siderail:not(.ib-dock-open){width:auto!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important;height:auto!important;padding:2px 10px!important;border-radius:16px 16px 0 0!important;border:1px solid var(--c-border)!important;border-bottom:none!important;overflow:visible!important}
 }
 </style>
 </head><body>
@@ -642,7 +651,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v388";
+  window.__IBASE_BUILD = "v389";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -685,11 +694,14 @@ function useHistory(getSnap, setSnap, opts) {
   const past = React.useRef([]);
   const future = React.useRef([]);
   const lastPushed = React.useRef(null);
+  const lastSet = React.useRef(null);               // v389: the state the last undo/redo put on screen
   // record the CURRENT state as an undo point (call right before applying a change)
   const record = React.useCallback(() => {
     try {
-      future.current = [];                          // any fresh edit invalidates the redo stack
       const snap = JSON.stringify(getSnap());
+      // v389: a fresh edit invalidates the redo stack, but just clicking a cell / button after an
+      // undo (nothing changed yet) keeps Redo available.
+      if (snap !== lastSet.current) { future.current = []; lastSet.current = null; }
       if (snap === lastPushed.current) return;      // don't stack identical snapshots
       past.current.push(snap);
       if (past.current.length > 100) past.current.shift();
@@ -707,6 +719,7 @@ function useHistory(getSnap, setSnap, opts) {
     if (prev === cur) { lastPushed.current = null; return false; }
     if (cur != null) future.current.push(cur);
     lastPushed.current = prev;
+    lastSet.current = prev;
     try { setSnap(JSON.parse(prev)); } catch (e) {}
     return true;
   }, [getSnap, setSnap]);
@@ -714,15 +727,17 @@ function useHistory(getSnap, setSnap, opts) {
     if (!future.current.length) return false;
     let cur;
     try { cur = JSON.stringify(getSnap()); } catch (e) { cur = null; }
+    if (lastSet.current != null && cur !== lastSet.current) { future.current = []; lastSet.current = null; return false; } // edited since the undo
     let nxt = future.current.pop();
     while (nxt === cur && future.current.length) nxt = future.current.pop();
     if (nxt === cur) return false;
     if (cur != null) past.current.push(cur);
     lastPushed.current = nxt;
+    lastSet.current = nxt;
     try { setSnap(JSON.parse(nxt)); } catch (e) {}
     return true;
   }, [getSnap, setSnap]);
-  const reset = React.useCallback(() => { past.current = []; future.current = []; lastPushed.current = null; }, []);
+  const reset = React.useCallback(() => { past.current = []; future.current = []; lastPushed.current = null; lastSet.current = null; }, []);
   // keydown handler to attach to a container: Ctrl/Cmd+Z = undo, Ctrl+Y / Ctrl+Shift+Z = redo
   const onKeyDown = React.useCallback(e => {
     const mod = e.ctrlKey || e.metaKey;
@@ -3774,7 +3789,7 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v388"), why ? /*#__PURE__*/React.createElement("div", {
+  }, "version: v389"), why ? /*#__PURE__*/React.createElement("div", {
     className: "ib-signout-notice", role: "status",
     style: { position: "relative", margin: "-12px 0 18px", padding: "10px 30px 10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.45, textAlign: "left", border: "1px solid " + (why.r === "manual" ? "#38bdf855" : "#fbbf2466"), background: why.r === "manual" ? "rgba(56,189,248,.10)" : "rgba(251,191,36,.10)", color: "var(--c-text2)" }
   }, /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: 12.5, color: why.r === "manual" ? "#38bdf8" : "#fbbf24", marginBottom: 2 } }, why.r === "idle" ? "\ud83d\udd12 Your session expired due to inactivity" : why.r === "manual" ? "\ud83d\udc4b You have been logged out" : "\ud83d\udd12 Your session has ended"), why.r === "idle" ? "You were signed out automatically after " + IB_IDLE_MIN + " minutes without activity, to keep iBase secure. Please sign in again." : why.r === "manual" ? "You signed out of iBase. Sign in again to continue." : "Please sign in again to continue.", /*#__PURE__*/React.createElement("span", { style: { display: "block", fontSize: 10.5, color: "var(--c-text5)", marginTop: 3 } }, "at " + fmtManilaTime(new Date(why.t)).replace(/:\d\d(\s?[AP]M)$/i, "$1") + " (Manila time)"), /*#__PURE__*/React.createElement("button", {
@@ -12705,7 +12720,7 @@ function WpoaTab({ profile, notify }) {
       const order = {};
       let any = Object.keys(names).some(k3 => names[k3]);
       SECTIONS.forEach(sc => { const o = v["order_" + sc.sec]; if (Array.isArray(o) && o.length) { order[sc.sec] = o; any = true; } });
-      if (any) { setInh({ names: names, order: order }); return; }
+      if (any) { setInh({ names: names, order: order, lines: v.lines || {} }); return; }
      }
     }
     if (!dead) setInh({ names: {}, order: {} });
@@ -12961,11 +12976,12 @@ function WpoaTab({ profile, notify }) {
   const writePrep = (sec, v) => stage("p:" + sec, v, { preps: { [sec]: v } });
   const addPerson = sec => {
     const id = "p" + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36);
-    const nxt = [...orderOf(sec), id];
+    const before = orderOf(sec), nxt = [...before, id];
     setLocalOv(ov => ({ ...ov, ["o:" + sec]: nxt }));
     push({ ["order_" + sec]: nxt });
+    wpoaHistPush([{ st: true, sec: sec, ob: before, oa: nxt }]); // v389: undoable
   };
-  const delPerson = (sec, pid) => wpDelPersons(sec, [pid]);
+  const delPerson = (sec, bid) => wpDelBlocks(sec, [bid]);
   const applyFmt = patch => { if (!focusCell && !wpMulti) return; if (patch.bg) pushRecent(patch.bg); if (patch.fc) pushRecentFont(patch.fc); if (wpMulti) { writeCells(wpSelCells().map(x => ({ ...x, patch: patch })), "fmt:" + Object.keys(patch).join(",") + ":" + wpSel.sec + JSON.stringify(wpSelN)); return; } writeCell(focusCell.sec, focusCell.pid, focusCell.di, focusCell.li, patch); };
   // Apply a fill color to an ENTIRE day column (every person, all 3 lines) of the focused section.
   const fillColumn = col => {
@@ -12973,21 +12989,21 @@ function WpoaTab({ profile, notify }) {
     pushRecent(col);
     const sec = focusCell.sec, di = focusCell.di;
     const list = [];
-    orderOf(sec).forEach(pid => { [0, 1, 2].forEach(li => { list.push({ sec: sec, pid: pid, di: di, li: li, patch: { bg: col } }); }); });
+    wpRows(sec).forEach(rw => { list.push({ sec: sec, pid: rw[0], di: di, li: rw[1], patch: { bg: col } }); });
     writeCells(list, "fillcol:" + sec + ":" + di); // v387: one undo step
   }
   const wpoaUndo = () => {
     if (!wpoaPast.current.length) return false;
     const entry = wpoaPast.current.pop();
     wpoaFuture.current.push(entry);
-    entry.slice().reverse().forEach(ed => ed.mg ? wpWriteMergeRaw(ed.key, ed.before || { rs: 1, cs: 1 }) : writeCellRaw(ed.sec, ed.pid, ed.di, ed.li, ed.before));
+    entry.slice().reverse().forEach(ed => ed.st ? wpApplySt(ed, 0) : ed.mg ? wpWriteMergeRaw(ed.key, ed.before || { rs: 1, cs: 1 }) : writeCellRaw(ed.sec, ed.pid, ed.di, ed.li, ed.before));
     return true;
   };
   const wpoaRedo = () => {
     if (!wpoaFuture.current.length) return false;
     const entry = wpoaFuture.current.pop();
     wpoaPast.current.push(entry);
-    entry.forEach(ed => ed.mg ? wpWriteMergeRaw(ed.key, ed.after || { rs: 1, cs: 1 }) : writeCellRaw(ed.sec, ed.pid, ed.di, ed.li, ed.after));
+    entry.forEach(ed => ed.st ? wpApplySt(ed, 1) : ed.mg ? wpWriteMergeRaw(ed.key, ed.after || { rs: 1, cs: 1 }) : writeCellRaw(ed.sec, ed.pid, ed.di, ed.li, ed.after));
     return true;
   };
   const wpoaOnKeyDown = e => {
@@ -13002,12 +13018,12 @@ function WpoaTab({ profile, notify }) {
   function gridHTML(sec, esc) {
     const head = '<tr>' + DAYS.map((d, di) => '<th class="day' + (isHol(di) ? ' hol' : '') + '">' + d + '</th>').join('') + '</tr>' +
       '<tr>' + weekDates.map((dt, di) => '<th class="day num' + (isHol(di) ? ' hol' : '') + '">' + esc(effDay(di)) + '</th>').join('') + '</tr>';
-    const body = orderOf(sec).map((pid, pi) => [0, 1, 2].map(li => '<tr>' + (li === 0 ? '<td class="nm" rowspan="3">' + esc(nameOf(sec, pid) || "[Name]") + '</td>' : '') + weekDates.map((dt, di) => {
-      if (wpCovered(sec, pi * 3 + li, di)) return ''; // v388: part of a merged block
-      const sp = wpSpanOf(sec, pi * 3 + li, di);
+    const body = wpRows(sec).map((rw, ri) => { const pid = rw[0], li = rw[1]; return '<tr>' + (rw[3] === 0 ? '<td class="nm" rowspan="' + rw[4] + '">' + esc(nameOf(sec, rw[2]) || "[Name]") + '</td>' : '') + weekDates.map((dt, di) => {
+      if (wpCovered(sec, ri, di)) return ''; // v388: part of a merged block
+      const sp = wpSpanOf(sec, ri, di);
       const c = cellOf(sec, pid, di, li);
       return '<td class="c"' + (sp ? ' rowspan="' + sp.rs + '" colspan="' + sp.cs + '"' : '') + ' style="vertical-align:middle;' + (c.bg ? 'background:' + c.bg + ';' : '') + (c.fc ? 'color:' + c.fc + ';' : '') + 'text-align:' + (c.al || 'center') + '">' + esc(c.t) + '&nbsp;</td>';
-    }).join('') + '</tr>').join('')).join('');
+    }).join('') + '</tr>'; }).join('');
     return '<table><colgroup><col style="width:9%">' + '<col style="width:13%">'.repeat(7) + '</colgroup>' +
       '<tr><td class="corner" rowspan="3">' + esc(titleOf(sec)) + '</td><td class="wk" colspan="7">' + esc(hdrRangeOv() || rangeLabel) + '</td></tr>' + head + body + '</table>';
   }
@@ -13029,8 +13045,40 @@ function WpoaTab({ profile, notify }) {
   // Drag across cells, shift-click to extend, or click a column letter / row number. Colours,
   // alignment and Clear apply to every selected cell; Delete clears them; Ctrl+C copies the block
   // (Excel-compatible text + colours) and Ctrl+V pastes a block starting at the cell you're in.
-  const wpRows = sec => { const a = []; orderOf(sec).forEach(p => [0, 1, 2].forEach(l => a.push([p, l]))); return a; };
-  const wpRowIx = (sec, pid, li) => { const ix = orderOf(sec).indexOf(pid); return ix < 0 ? -1 : ix * 3 + li; };
+// ── v389: LINE ROWS. A name block (id in order_<sec>) holds an ordered list of line refs "pid:li"
+  // (doc field lines.<sec>_<block>; default = block:0, block:1, block:2). Cells stay keyed by the line's
+  // own pid/li, so a single line can be deleted, a name cell unmerged into one name per line, or
+  // name blocks joined — without moving any cell data.
+  const wpLinesKey = (sec, bid) => sec + "_" + bid;
+  const wpLinesRaw = (sec, bid) => {
+    const k3 = "l:" + wpLinesKey(sec, bid);
+    if (!und(localOv[k3])) return localOv[k3];
+    const own = (rd.lines || {})[wpLinesKey(sec, bid)];
+    if (Array.isArray(own)) return own;
+    const ownOrder = Array.isArray(rd["order_" + sec]) && rd["order_" + sec].length;
+    const ih = ((inh && inh.lines) || {})[wpLinesKey(sec, bid)];
+    return !ownOrder && Array.isArray(ih) ? ih : null;
+  };
+  const linesOf = (sec, bid) => { const a = wpLinesRaw(sec, bid); return Array.isArray(a) ? a.map(x => { const ps = String(x).split(":"); return [ps[0], +ps[1]]; }).filter(x => x[0] && !isNaN(x[1])) : [[bid, 0], [bid, 1], [bid, 2]]; };
+  const wpRowsCache = {};
+  // each row: [line pid, line li, block id, index in block, lines in block]
+  const wpRows = sec => {
+    if (wpRowsCache[sec]) return wpRowsCache[sec].rows;
+    const rows = [], ix = {};
+    orderOf(sec).forEach(bid => { const ls = linesOf(sec, bid); ls.forEach((l, j) => { ix[l[0] + ":" + l[1]] = rows.length; rows.push([l[0], l[1], bid, j, ls.length]); }); });
+    wpRowsCache[sec] = { rows: rows, ix: ix };
+    return rows;
+  };
+  const wpRowIx = (sec, pid, li) => { wpRows(sec); const v = wpRowsCache[sec].ix[pid + ":" + li]; return v === undefined ? -1 : v; };
+  const wpWriteOrder = (sec, arr) => { setLocalOv(ov => ({ ...ov, ["o:" + sec]: arr })); push({ ["order_" + sec]: arr }); };
+  const wpWriteLines = (lk, arr) => stage("l:" + lk, arr, { lines: { [lk]: arr } });
+  const wpLineStrs = (sec, bid) => linesOf(sec, bid).map(l => l[0] + ":" + l[1]);
+  // apply a structural undo/redo step (which: 0 = before, 1 = after)
+  const wpApplySt = (ed, which) => {
+    const o = which ? ed.oa : ed.ob;
+    if (o) wpWriteOrder(ed.sec, o);
+    Object.keys(ed.lk || {}).forEach(lk => wpWriteLines(lk, ed.lk[lk][which]));
+  };
   const wpPos = key => { const ps = String(key || "").split("_"); if (ps.length < 4) return null; const r = wpRowIx(ps[0], ps[1], +ps[3]); return r < 0 ? null : { sec: ps[0], pid: ps[1], di: +ps[2], li: +ps[3], r: r, c: +ps[2] }; };
 // ── v388: MERGED CELLS — stored on the top-left cell (doc field merges.<cell> = {rs, cs}; 1×1 = none)
   const wpWriteMergeRaw = (fk, val) => stage("m:" + fk, val, { merges: { [fk]: val } });
@@ -13102,7 +13150,7 @@ function WpoaTab({ profile, notify }) {
     const p = wpPos(el.getAttribute("data-wc"));
     if (!p) return;
     // v388: a right-click inside the selection keeps it (and the focus) for the menu
-    if (e.button === 2) { if (wpMulti && wpSel.sec === p.sec && ibInRange(wpSelN, p.r, p.c)) e.preventDefault(); return; }
+    if (e.button === 2) { if (wpMulti && !wpSel.ctx && wpSel.sec === p.sec && ibInRange(wpSelN, p.r, p.c)) e.preventDefault(); return; }
     if (e.button !== 0) return;
     if (e.shiftKey && wpSel && wpSel.sec === p.sec) { e.preventDefault(); setWpSel(s0 => ({ ...s0, r2: p.r, c2: p.c })); wpDrag(p.sec, wpSel.r1, wpSel.c1); return; }
     setWpSel({ sec: p.sec, r1: p.r, c1: p.c, r2: p.r, c2: p.c });
@@ -13171,6 +13219,14 @@ function WpoaTab({ profile, notify }) {
     return true;
   };
   wpGlobal.current = (ev, kind) => {
+    if (kind === "key" && (ev.ctrlKey || ev.metaKey) && /^[zy]$/i.test(String(ev.key || ""))) { // v389: Ctrl+Z / Ctrl+Y from anywhere on this tab
+      const a0 = document.activeElement, sh0 = document.querySelector(".ib-wpoa-sheet");
+      if (!sh0 || !sh0.offsetParent || (a0 && a0.closest && a0.closest(".ib-wpoa-root"))) return; // inside the tab its own handler runs
+      if (a0 && (a0.tagName === "TEXTAREA" || a0.isContentEditable || (a0.tagName === "INPUT" && !/^(color|button|checkbox|radio|range|submit|reset|file)$/i.test(a0.type || "")))) return;
+      const redo = String(ev.key).toLowerCase() === "y" || ev.shiftKey;
+      if (redo ? wpoaRedo() : wpoaUndo()) ev.preventDefault();
+      return;
+    }
     const a = document.activeElement;
     if (a && a.closest && a.closest("[data-wc]")) return; // a sheet cell has its own handlers
     if (a && (a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable || (a.tagName === "INPUT" && !/^(color|button|checkbox|radio|range|submit|reset|file)$/i.test(a.type || "")))) return;
@@ -13232,42 +13288,118 @@ function WpoaTab({ profile, notify }) {
     ts.forEach(m => { ent.push({ mg: true, key: m.fk, before: wpMgRaw(m.fk), after: { rs: 1, cs: 1 } }); wpWriteMergeRaw(m.fk, { rs: 1, cs: 1 }); });
     wpoaHistPush(ent);
   };
-  // Delete whole name rows (a name + its 3 lines) from this week's board; merges that reach into them shrink.
-  const wpDelPersons = (sec, pids) => {
-    if (!pids || !pids.length) return;
-    const nm = pids.map(p => nameOf(sec, p) || "[Name]");
-    if (!confirm(pids.length === 1 ? "Delete the name row “" + nm[0] + "” (all 3 lines) from this week's board, for the whole team?" : "Delete these " + pids.length + " name rows (" + nm.join(", ") + ") from this week's board, for the whole team?")) return;
-    const order = orderOf(sec), gone = {};
-    pids.forEach(p => { const ix = order.indexOf(p); if (ix >= 0) [0, 1, 2].forEach(l => { gone[ix * 3 + l] = 1; }); });
-    wpMergeList(sec).forEach(m => { if (gone[m.r]) return; let lost = 0; for (let r = m.r; r < m.r + m.rs; r++) if (gone[r]) lost++; if (lost) wpWriteMergeRaw(m.fk, { rs: Math.max(1, m.rs - lost), cs: m.cs }); });
-    const nxt = order.filter(x => pids.indexOf(x) < 0);
-    setLocalOv(ov => ({ ...ov, ["o:" + sec]: nxt }));
-    push({ ["order_" + sec]: nxt });
+  // merges that reach into deleted rows shrink (recorded so undo restores them)
+  const wpShrinkMerges = (sec, gone, ent) => {
+    wpMergeList(sec).forEach(m => {
+      if (gone[m.r]) return;
+      let lost = 0;
+      for (let r = m.r; r < m.r + m.rs; r++) if (gone[r]) lost++;
+      if (lost) { const nv = { rs: Math.max(1, m.rs - lost), cs: m.cs }; ent.push({ mg: true, key: m.fk, before: wpMgRaw(m.fk), after: nv }); wpWriteMergeRaw(m.fk, nv); }
+    });
+  };
+  // Delete whole name blocks (the ✕ on a name) — one undo step.
+  const wpDelBlocks = (sec, bids) => {
+    if (!bids || !bids.length) return;
+    const nm = bids.map(p => nameOf(sec, p) || "[Name]");
+    if (!confirm(bids.length === 1 ? "Delete the name row “" + nm[0] + "” (all its lines) from this week's board, for the whole team?" : "Delete these " + bids.length + " name rows (" + nm.join(", ") + ") from this week's board, for the whole team?")) return;
+    const rows = wpRows(sec), gone = {}, ent = [];
+    rows.forEach((rw, r) => { if (bids.indexOf(rw[2]) >= 0) gone[r] = 1; });
+    wpShrinkMerges(sec, gone, ent);
+    const before = orderOf(sec), nxt = before.filter(x => bids.indexOf(x) < 0);
+    ent.push({ st: true, sec: sec, ob: before, oa: nxt });
+    wpWriteOrder(sec, nxt);
+    wpoaHistPush(ent);
     setWpSel(null);
   };
-  // Right-click a line, a name or a row number → that name row is highlighted with a menu to delete it.
-  // Right-click inside a multi-cell selection → Merge / Unmerge / delete the name rows it covers.
+  // Delete single LINES (rows) — only those rows; a name keeps its other lines. One undo step.
+  const wpDelLines = (sec, rIdx) => {
+    const rows = wpRows(sec), gone = {}, byBlock = {};
+    rIdx.forEach(r => { if (rows[r]) { gone[r] = 1; (byBlock[rows[r][2]] = byBlock[rows[r][2]] || []).push(rows[r][0] + ":" + rows[r][1]); } });
+    if (!Object.keys(gone).length) return;
+    const texty = Object.keys(gone).some(r => { const rw = rows[+r]; return [0, 1, 2, 3, 4, 5, 6].some(di => String(cellOf(sec, rw[0], di, rw[1]).t || "").trim()); });
+    const n = Object.keys(gone).length;
+    if (texty && !confirm(n === 1 ? "Delete this row and what's typed in it? (Ctrl+Z brings it back)" : "Delete these " + n + " rows and what's typed in them? (Ctrl+Z brings them back)")) return;
+    const ent = [], lk = {};
+    wpShrinkMerges(sec, gone, ent);
+    const before = orderOf(sec);
+    let nxt = before.slice();
+    Object.keys(byBlock).forEach(bid => {
+      const cur = wpLineStrs(sec, bid), keep = cur.filter(x => byBlock[bid].indexOf(x) < 0);
+      if (!keep.length) nxt = nxt.filter(x => x !== bid);
+      else { lk[wpLinesKey(sec, bid)] = [cur, keep]; wpWriteLines(wpLinesKey(sec, bid), keep); }
+    });
+    const orderChanged = nxt.length !== before.length;
+    if (orderChanged) wpWriteOrder(sec, nxt);
+    ent.push({ st: true, sec: sec, ob: orderChanged ? before : null, oa: orderChanged ? nxt : null, lk: lk });
+    wpoaHistPush(ent);
+    setWpSel(null);
+  };
+  // Unmerge a name cell: every line becomes its own row with its own name cell (the top keeps the name).
+  const wpSplitBlock = (sec, bid) => {
+    const cur = wpLineStrs(sec, bid);
+    if (cur.length < 2) return;
+    const before = orderOf(sec), at = before.indexOf(bid);
+    if (at < 0) return;
+    const nb = cur.slice(1).map((x, j) => "p" + Date.now().toString(36) + j + Math.floor(Math.random() * 46656).toString(36));
+    const nxt = before.slice(0, at + 1).concat(nb, before.slice(at + 1));
+    const lk = { [wpLinesKey(sec, bid)]: [cur, [cur[0]]] };
+    wpWriteLines(wpLinesKey(sec, bid), [cur[0]]);
+    nb.forEach((id, j) => { lk[wpLinesKey(sec, id)] = [[], [cur[j + 1]]]; wpWriteLines(wpLinesKey(sec, id), [cur[j + 1]]); });
+    wpWriteOrder(sec, nxt);
+    wpoaHistPush([{ st: true, sec: sec, ob: before, oa: nxt, lk: lk }]);
+    setWpSel(null);
+  };
+  // Merge name cells: consecutive name blocks become one (lines kept in order; the top name stays).
+  const wpJoinBlocks = (sec, bids) => {
+    const before = orderOf(sec);
+    const ids = before.filter(x => bids.indexOf(x) >= 0);
+    if (ids.length < 2) return;
+    const i0 = before.indexOf(ids[0]);
+    if (ids.some((x, j) => before.indexOf(x) !== i0 + j)) { notify("Only name cells that sit next to each other can be merged.", "error"); return; }
+    const lost = ids.slice(1).map(x => nameOf(sec, x)).filter(Boolean);
+    if (lost.length && !confirm("Merging keeps only the top name (" + (nameOf(sec, ids[0]) || "[Name]") + "). " + lost.join(", ") + " will be dropped. Continue? (You can pick any name afterwards.)")) return;
+    const all = [], lk = {};
+    ids.forEach(x => { wpLineStrs(sec, x).forEach(l => all.push(l)); });
+    lk[wpLinesKey(sec, ids[0])] = [wpLineStrs(sec, ids[0]), all];
+    wpWriteLines(wpLinesKey(sec, ids[0]), all);
+    const nxt = before.filter(x => ids.indexOf(x) < 1);
+    wpWriteOrder(sec, nxt);
+    wpoaHistPush([{ st: true, sec: sec, ob: before, oa: nxt, lk: lk }]);
+    setWpSel(null);
+  };
+  // Right-click: a line / row number → that ROW is highlighted (Delete row). A name cell → its lines are
+  // highlighted (Unmerge name cell / Merge with the name above or below / Delete the name row).
+  // Inside a multi-cell selection → Merge cells, Merge the name cells it covers, Delete those rows.
   const wpCtx = e => {
     const t = e.target;
-    let sec = null, r = -1, c = -1;
+    let sec = null, r = -1, c = -1, onName = false;
     const cl = t && t.closest ? t.closest("[data-wc]") : null;
     if (cl) { const p = wpPos(cl.getAttribute("data-wc")); if (p) { sec = p.sec; r = p.r; c = p.c; } }
-    if (!sec) { const hd = t && t.closest ? t.closest("[data-wrow]") : null; if (hd) { sec = hd.getAttribute("data-wsec"); r = +hd.getAttribute("data-wrow"); } }
+    if (!sec) { const hd = t && t.closest ? t.closest("[data-wrow]") : null; if (hd) { sec = hd.getAttribute("data-wsec"); r = +hd.getAttribute("data-wrow"); onName = hd.hasAttribute("data-wname"); } }
     const rows = sec ? wpRows(sec) : [];
     if (!sec || !rows[r]) return; // anywhere else: the browser's own menu
     e.preventDefault();
-    const inSel = !!(wpMulti && wpSel.sec === sec && r >= wpSelN.r1 && r <= wpSelN.r2 && (c < 0 || (c >= wpSelN.c1 && c <= wpSelN.c2)));
-    const order = orderOf(sec);
-    const pids = inSel ? [...new Set(rows.slice(wpSelN.r1, wpSelN.r2 + 1).map(x => x[0]))] : [rows[r][0]];
-    if (!inSel) { const a = order.indexOf(pids[0]) * 3; setWpSel({ sec: sec, r1: a, c1: 0, r2: a + 2, c2: 6, whole: true }); }
-    const nm0 = nameOf(sec, pids[0]);
-    const delLbl = pids.length === 1 ? "🗑 Delete name row" + (nm0 ? " — " + nm0 : "") : "🗑 Delete " + pids.length + " name rows";
-    setWpMenu({ x: e.clientX, y: e.clientY, items: [
-      inSel ? { label: "⧉ Merge cells", title: "Merge the selected cells into one", onClick: () => wpMergeSel() } : null,
-      { label: "⊟ Unmerge", title: "Split merged cells back into single cells", onClick: () => wpUnmergeSel(), disabled: false },
-      "-",
-      { label: delLbl, danger: true, title: "Removes the name and its 3 lines from this week's board", onClick: () => wpDelPersons(sec, pids) }
-    ] });
+    const order = orderOf(sec), rw = rows[r], bid = rw[2], bix = order.indexOf(bid), nLines = rw[4];
+    const first = r - rw[3];
+    const items = [];
+    if (onName) {
+      setWpSel({ sec: sec, r1: first, c1: 0, r2: first + nLines - 1, c2: 6, whole: true, ctx: true });
+      items.push(nLines > 1 ? { label: "⊟ Unmerge name cell", title: "Give each of its " + nLines + " lines its own name cell (the top keeps the name)", onClick: () => wpSplitBlock(sec, bid) } : null);
+      items.push(bix > 0 ? { label: "⧉ Merge with the name above", onClick: () => wpJoinBlocks(sec, [order[bix - 1], bid]) } : null);
+      items.push(bix < order.length - 1 ? { label: "⧉ Merge with the name below", onClick: () => wpJoinBlocks(sec, [bid, order[bix + 1]]) } : null);
+      items.push("-", { label: "🗑 Delete name row" + (nameOf(sec, bid) ? " — " + nameOf(sec, bid) : "") + (nLines > 1 ? " (" + nLines + " lines)" : ""), danger: true, onClick: () => wpDelBlocks(sec, [bid]) });
+    } else {
+      const inSel = !!(wpMulti && !wpSel.ctx && wpSel.sec === sec && r >= wpSelN.r1 && r <= wpSelN.r2 && (c < 0 || (c >= wpSelN.c1 && c <= wpSelN.c2)));
+      const r1 = inSel ? wpSelN.r1 : r, r2 = inSel ? wpSelN.r2 : r;
+      if (!inSel) setWpSel({ sec: sec, r1: r, c1: 0, r2: r, c2: 6, whole: true, ctx: true });
+      const bids = [...new Set(rows.slice(r1, r2 + 1).map(x => x[2]))];
+      if (inSel) items.push({ label: "⧉ Merge cells", title: "Merge the selected cells into one", onClick: () => wpMergeSel() });
+      items.push({ label: "⊟ Unmerge cells", title: "Split merged day cells back into single cells", onClick: () => wpUnmergeSel() });
+      if (bids.length > 1) items.push({ label: "⧉ Merge name cells (rows " + (r1 + 4) + "–" + (r2 + 4) + ")", title: "One name for all these rows (the top name stays)", onClick: () => wpJoinBlocks(sec, bids) });
+      if (bids.length === 1 && nLines > 1) items.push({ label: "⊟ Unmerge name cell", title: "Give each line its own name cell", onClick: () => wpSplitBlock(sec, bid) });
+      items.push("-", { label: r1 === r2 ? "🗑 Delete row " + (r1 + 4) : "🗑 Delete rows " + (r1 + 4) + "–" + (r2 + 4), danger: true, title: "Removes only these rows (Ctrl+Z brings them back)", onClick: () => { const list = []; for (let x = r1; x <= r2; x++) list.push(x); wpDelLines(sec, list); } });
+    }
+    setWpMenu({ x: e.clientX, y: e.clientY, items: items });
   };
   const wpInCopy = (sec, r, c) => !!(wpCopyRange && wpCopyRange.week === week && wpCopyRange.sec === sec && ibInRange(wpCopyRange, r, c));
   const wpColOn = (sec, ci) => ci >= 1 && (!!(focusCell && focusCell.sec === sec && focusCell.di + 1 === ci) || (wpMulti && wpSel.sec === sec && ci - 1 >= wpSelN.c1 && ci - 1 <= wpSelN.c2));
@@ -13378,7 +13510,7 @@ function WpoaTab({ profile, notify }) {
   // v379: spreadsheet-style headers (screen only — printing uses gridHTML). Column letters A (names)
   // and B–H (Mon–Sun) across the top, row numbers down the left; the ones you are editing glow.
   const wpCol = i => String.fromCharCode(65 + i);
-  const wpRowOf = sec => focusCell && focusCell.sec === sec ? 4 + orderOf(sec).indexOf(focusCell.pid) * 3 + focusCell.li : -1;
+  const wpRowOf = sec => focusCell && focusCell.sec === sec ? 4 + wpRowIx(sec, focusCell.pid, focusCell.li) : -1;
   const wpHdrSt = (on, side) => ({ border: CELLBORDER, boxSizing: "border-box", background: on ? "#d3e3fd" : "#f1f3f4", color: on ? "#0b57d0" : "#5f6368", fontWeight: on ? 800 : 600, fontSize: 10.5, fontFamily: "Arial, Helvetica, sans-serif", textAlign: "center", verticalAlign: "middle", padding: 0, height: 18, userSelect: "none", transition: "background .15s, color .15s", textShadow: on ? "0 0 6px rgba(26,115,232,.75)" : "none" });
   const WPOPT = { background: "#fff", color: "#000" }; // v380: dropdown list always black-on-white, every theme
   const wpGutter = (sec, n) => /*#__PURE__*/React.createElement("td", { key: "rn" + n, title: "Row " + n + (n >= 4 ? " \u2014 click to select the row (shift-click to extend)" : ""), onMouseDown: n >= 4 ? e => wpSelRow(e, sec, n - 4) : undefined, "data-wsec": n >= 4 ? sec : undefined, "data-wrow": n >= 4 ? n - 4 : undefined, style: { ...wpHdrSt(wpRowOn(sec, n), true), cursor: n >= 4 ? "pointer" : "default" } }, n);
@@ -13414,34 +13546,35 @@ function WpoaTab({ profile, notify }) {
     value: effDay(di),
     onChange: e => writeHdrDay(di, e.target.value),
     style: { width: "100%", boxSizing: "border-box", border: "none", outline: "none", background: "transparent", color: "#000", fontWeight: 800, fontSize: 11.5, textAlign: "center", fontFamily: "inherit", padding: 0 }
-  })))), orderOf(sec).map((pid, pi) => [0, 1, 2].map(li => /*#__PURE__*/React.createElement("tr", {
+  })))), wpRows(sec).map((rw, ri) => { const pid = rw[0], li = rw[1], bid = rw[2]; return /*#__PURE__*/React.createElement("tr", {
     key: pid + "-" + li
-  }, wpGutter(sec, 4 + pi * 3 + li), li === 0 ? /*#__PURE__*/React.createElement("td", {
-    rowSpan: 3,
-    "data-wsec": sec, "data-wrow": pi * 3,
+  }, wpGutter(sec, 4 + ri), rw[3] === 0 ? /*#__PURE__*/React.createElement("td", {
+    rowSpan: rw[4],
+    "data-wsec": sec, "data-wrow": ri, "data-wname": bid,
+    title: "Right-click: unmerge / merge this name cell, or delete the name row",
     style: { border: CELLBORDER, boxSizing: "border-box", background: "#fff", verticalAlign: "middle", padding: 0, position: "relative" }
   }, /*#__PURE__*/React.createElement("select", {
-    value: nameOf(sec, pid),
+    value: nameOf(sec, bid),
     title: "Pick the employee for this board",
-    onChange: e => { const v0 = e.target.value; if (v0 === "__other__") { const v1 = prompt("Type the name for this row:", nameOf(sec, pid) || ""); if (v1 !== null) writeName(sec, pid, String(v1).trim()); } else writeName(sec, pid, v0); },
+    onChange: e => { const v0 = e.target.value; if (v0 === "__other__") { const v1 = prompt("Type the name for this row:", nameOf(sec, bid) || ""); if (v1 !== null) writeName(sec, bid, String(v1).trim()); } else writeName(sec, bid, v0); },
     style: { width: "100%", boxSizing: "border-box", border: "none", outline: "none", background: "transparent", color: "#000", fontWeight: 700, textAlign: "center", fontSize: 11.5, fontFamily: "inherit", cursor: "pointer", appearance: "none", WebkitAppearance: "none", MozAppearance: "none", colorScheme: "light" }
-  }, /*#__PURE__*/React.createElement("option", { style: WPOPT, value: "" }, "[Name]"), (nameOf(sec, pid) && !wpoaRosterSec(sec).includes(nameOf(sec, pid))) ? /*#__PURE__*/React.createElement("option", { style: WPOPT, value: nameOf(sec, pid) }, nameOf(sec, pid)) : null, wpoaRosterSec(sec).map(nm => /*#__PURE__*/React.createElement("option", { style: WPOPT, key: nm, value: nm }, nm)), /*#__PURE__*/React.createElement("option", { style: WPOPT, value: "__other__" }, "✎ Type another name…")), /*#__PURE__*/React.createElement("button", {
+  }, /*#__PURE__*/React.createElement("option", { style: WPOPT, value: "" }, "[Name]"), (nameOf(sec, bid) && !wpoaRosterSec(sec).includes(nameOf(sec, bid))) ? /*#__PURE__*/React.createElement("option", { style: WPOPT, value: nameOf(sec, bid) }, nameOf(sec, bid)) : null, wpoaRosterSec(sec).map(nm => /*#__PURE__*/React.createElement("option", { style: WPOPT, key: nm, value: nm }, nm)), /*#__PURE__*/React.createElement("option", { style: WPOPT, value: "__other__" }, "✎ Type another name…")), /*#__PURE__*/React.createElement("button", {
     title: "Remove this name row",
-    onClick: () => delPerson(sec, pid),
+    onClick: () => delPerson(sec, bid),
     style: { position: "absolute", top: 1, right: 1, background: "none", border: "none", cursor: "pointer", fontSize: 9, color: "#a00" }
-  }, "✕")) : null, weekDates.map((dt, di) => wpCovered(sec, pi * 3 + li, di) ? null : /*#__PURE__*/React.createElement("td", {
+  }, "✕")) : null, weekDates.map((dt, di) => wpCovered(sec, ri, di) ? null : /*#__PURE__*/React.createElement("td", {
     key: di,
-    rowSpan: (wpSpanOf(sec, pi * 3 + li, di) || { rs: 1 }).rs,
-    colSpan: (wpSpanOf(sec, pi * 3 + li, di) || { cs: 1 }).cs,
-    className: wpCopied === week + "|" + sec + "_" + pid + "_" + di + "_" + li || wpInCopy(sec, pi * 3 + li, di) ? "ib-wp-copied" : undefined,
-    style: { border: CELLBORDER, boxSizing: "border-box", padding: 0, background: "#fff", position: "relative", verticalAlign: "middle", ...(wpInCopy(sec, pi * 3 + li, di) ? ibAntVars(wpCopyRange, pi * 3 + li, di, (wpSpanOf(sec, pi * 3 + li, di) || {}).rs, (wpSpanOf(sec, pi * 3 + li, di) || {}).cs) : {}) }
-  }, cellIn(sec, pid, di, li))))))));
+    rowSpan: (wpSpanOf(sec, ri, di) || { rs: 1 }).rs,
+    colSpan: (wpSpanOf(sec, ri, di) || { cs: 1 }).cs,
+    className: wpCopied === week + "|" + sec + "_" + pid + "_" + di + "_" + li || wpInCopy(sec, ri, di) ? "ib-wp-copied" : undefined,
+    style: { border: CELLBORDER, boxSizing: "border-box", padding: 0, background: "#fff", position: "relative", verticalAlign: "middle", ...(wpInCopy(sec, ri, di) ? ibAntVars(wpCopyRange, ri, di, (wpSpanOf(sec, ri, di) || {}).rs, (wpSpanOf(sec, ri, di) || {}).cs) : {}) }
+  }, cellIn(sec, pid, di, li)))); })));
   const alBtn = (al, sym, tt) => /*#__PURE__*/React.createElement("button", {
     title: tt,
     style: btnSt("var(--c-border)", "var(--c-text2)"),
     onClick: () => applyFmt({ al: al })
   }, sym);
-  return /*#__PURE__*/React.createElement("div", { onKeyDownCapture: wpoaOnKeyDown }, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", { className: "ib-wpoa-root", onKeyDownCapture: wpoaOnKeyDown }, /*#__PURE__*/React.createElement("div", {
  className: "ib-wpoa-sticky",
  style: { position: "sticky", top: stickTop, zIndex: 40, background: "var(--c-bg)", padding: "8px 0 2px", marginBottom: 10, boxShadow: "0 6px 14px rgba(0,0,0,.35)" }
  }, wpMenu ? /*#__PURE__*/React.createElement(IbCtxMenu, { x: wpMenu.x, y: wpMenu.y, items: wpMenu.items, onClose: () => setWpMenu(null) }) : null, /*#__PURE__*/React.createElement("style", null, "body.ib-small .ib-wpoa-sticky{max-height:46vh;overflow-y:auto} body.ib-small .ib-wpoa-hint{display:none} .ib-wpoa-sheet input:focus,.ib-wpoa-sheet input:focus-visible,.ib-wpoa-sheet select:focus,.ib-wpoa-sheet select:focus-visible{outline:none !important;border-color:transparent !important} .ib-wpoa-sheet select,.ib-wpoa-sheet select option{color-scheme:light;background-color:#fff;color:#000} .ib-wp-copied::after{" + IB_ANTS_CSS + "animation:ib-wp-ants .45s linear infinite} .ib-wpoa-sheet{user-select:none;-webkit-user-select:none} @keyframes ib-wp-ants{to{background-position:8px 0,-8px 100%,0 -8px,100% 8px}}"), /*#__PURE__*/React.createElement("div", {
@@ -13533,7 +13666,13 @@ function WpoaTab({ profile, notify }) {
     title: "Split merged cells in the selection back into single cells",
     disabled: !wpUnmergeTargets().length, onClick: () => wpUnmergeSel(),
     style: { ...btnSt("var(--c-border)", "var(--c-text2)"), opacity: wpUnmergeTargets().length ? 1 : 0.5 }
-  }, "\u229f Unmerge"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, wpMulti ? wpSelCells().length + " cells selected \u2014 colours, alignment, Clear and Delete apply to all \u00b7 Ctrl+C copies the block" : focusCell ? "editing " + titleOf(focusCell.sec) + " · row " + (orderOf(focusCell.sec).indexOf(focusCell.pid) + 1) + " · " + DAYS[focusCell.di] : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "· Ctrl+Z undo · Ctrl+Y redo"), /*#__PURE__*/React.createElement("span", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 } }, /*#__PURE__*/React.createElement("select", { value: addSec, title: "Which sheet the new name row goes to", onChange: e => setAddSec(e.target.value), style: { fontSize: 11.5, padding: "3px 6px", background: "var(--c-bg2)", color: "var(--c-text)", border: "1px solid var(--c-border)", borderRadius: 6 } }, SECTIONS.map(sc => /*#__PURE__*/React.createElement("option", { key: sc.sec, value: sc.sec }, titleOf(sc.sec)))), /*#__PURE__*/React.createElement("button", { style: btnSt("var(--c-border)", "var(--c-text2)"), title: "Add a new name row to the chosen sheet (works on any week or year)", onClick: () => addPerson(addSec) }, "➕ Add name")))), /*#__PURE__*/React.createElement("div", {
+  }, "\u229f Unmerge"), /*#__PURE__*/React.createElement("button", {
+    title: "Undo (Ctrl+Z)", disabled: !wpoaPast.current.length, onClick: () => wpoaUndo(),
+    style: { ...btnSt("var(--c-border)", "var(--c-text2)"), opacity: wpoaPast.current.length ? 1 : 0.5 }
+  }, "\u21b6 Undo"), /*#__PURE__*/React.createElement("button", {
+    title: "Redo (Ctrl+Y)", disabled: !wpoaFuture.current.length, onClick: () => wpoaRedo(),
+    style: { ...btnSt("var(--c-border)", "var(--c-text2)"), opacity: wpoaFuture.current.length ? 1 : 0.5 }
+  }, "\u21b7 Redo"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, wpMulti ? wpSelCells().length + " cells selected \u2014 colours, alignment, Clear and Delete apply to all \u00b7 Ctrl+C copies the block" : focusCell ? "editing " + titleOf(focusCell.sec) + " · row " + (wpRowIx(focusCell.sec, focusCell.pid, focusCell.li) + 4) + " · " + DAYS[focusCell.di] : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "· Ctrl+Z undo · Ctrl+Y redo"), /*#__PURE__*/React.createElement("span", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 } }, /*#__PURE__*/React.createElement("select", { value: addSec, title: "Which sheet the new name row goes to", onChange: e => setAddSec(e.target.value), style: { fontSize: 11.5, padding: "3px 6px", background: "var(--c-bg2)", color: "var(--c-text)", border: "1px solid var(--c-border)", borderRadius: 6 } }, SECTIONS.map(sc => /*#__PURE__*/React.createElement("option", { key: sc.sec, value: sc.sec }, titleOf(sc.sec)))), /*#__PURE__*/React.createElement("button", { style: btnSt("var(--c-border)", "var(--c-text2)"), title: "Add a new name row to the chosen sheet (works on any week or year)", onClick: () => addPerson(addSec) }, "➕ Add name")))), /*#__PURE__*/React.createElement("div", {
     style: { background: "#fff", color: "#000", border: "1px solid var(--c-border)", borderRadius: 6, padding: "12px 14px", overflowX: "auto", boxShadow: "0 6px 24px rgba(0,0,0,.25)" }
   }, SECTIONS.map(sc => /*#__PURE__*/React.createElement("div", {
     key: sc.sec,
@@ -14009,6 +14148,7 @@ function SmerTab({ profile, labs, notify }) {
   }, [f.rows, smCopied]);
   const smerOnKeyDown = e => {
     smerHist.onKeyDown(e);
+    if (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(String(e.key || "")) && smCell(e.target)) e.preventDefault(); // v389: nothing to undo — don't let the browser's own text undo run
     if (e.defaultPrevented) return;
     if ((e.key === "Delete" || e.key === "Backspace") && smMulti && smCell(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault(); // v387: clear every selected cell (colours stay)
@@ -14242,7 +14382,7 @@ function SmerTab({ profile, labs, notify }) {
     const p = smPos(el.getAttribute("data-smc"));
     if (!p) return;
     // v388: a right-click inside the selection keeps it (and the focus) for the menu
-    if (e.button === 2) { if (smMulti && ibInRange(smSelN, p.r, p.c)) e.preventDefault(); return; }
+    if (e.button === 2) { if (smMulti && !smSel.ctx && ibInRange(smSelN, p.r, p.c)) e.preventDefault(); return; }
     if (e.button !== 0) return;
     if (e.shiftKey && smSel) { e.preventDefault(); setSmSel(s0 => ({ ...s0, r2: p.r, c2: p.c })); smDrag(smSel.r1, smSel.c1); return; }
     setSmSel({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });
@@ -14305,6 +14445,14 @@ function SmerTab({ profile, labs, notify }) {
     return true;
   };
   smGlobal.current = (ev, kind) => {
+    if (kind === "key" && (ev.ctrlKey || ev.metaKey) && /^[zy]$/i.test(String(ev.key || ""))) { // v389: Ctrl+Z / Ctrl+Y from anywhere on this tab
+      const a0 = document.activeElement, sh0 = document.querySelector(".ib-smer-sheet");
+      if (!sh0 || !sh0.offsetParent || (a0 && a0.closest && a0.closest(".ib-smer-root"))) return; // inside the tab its own handler runs
+      if (a0 && (a0.tagName === "TEXTAREA" || a0.isContentEditable || (a0.tagName === "INPUT" && !/^(color|button|checkbox|radio|range|submit|reset|file)$/i.test(a0.type || "")))) return;
+      const redo = String(ev.key).toLowerCase() === "y" || ev.shiftKey;
+      if (redo ? smerHist.redo() : smerHist.undo()) ev.preventDefault();
+      return;
+    }
     const a = document.activeElement;
     if (a && a.closest && a.closest("[data-smc]")) return; // a sheet cell has its own handlers
     if (a && (a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable || (a.tagName === "INPUT" && !/^(color|button|checkbox|radio|range|submit|reset|file)$/i.test(a.type || "")))) return;
@@ -14387,9 +14535,9 @@ const smUnmergeTargets = () => {
     if (r < 0) { const hd = t && t.closest ? t.closest("[data-srow]") : null; if (hd) r = +hd.getAttribute("data-srow"); }
     if (r < 0 || r >= f.rows.length) return; // anywhere else: the browser's own menu
     e.preventDefault();
-    const inSel = !!(smMulti && r >= smSelN.r1 && r <= smSelN.r2 && (c < 0 || (c >= smSelN.c1 && c <= smSelN.c2)));
+    const inSel = !!(smMulti && !smSel.ctx && r >= smSelN.r1 && r <= smSelN.r2 && (c < 0 || (c >= smSelN.c1 && c <= smSelN.c2)));
     const r1 = inSel ? smSelN.r1 : r, r2 = inSel ? smSelN.r2 : r;
-    if (!inSel) setSmSel({ r1: r, c1: 0, r2: r, c2: SMER_COLS.length - 1, whole: true });
+    if (!inSel) setSmSel({ r1: r, c1: 0, r2: r, c2: SMER_COLS.length - 1, whole: true, ctx: true });
     setSmMenu({ x: e.clientX, y: e.clientY, items: [
       inSel ? { label: "⧉ Merge cells", title: "Merge the selected cells into one", onClick: () => smMergeSel() } : null,
       { label: "⊟ Unmerge", title: "Split merged cells back into single cells", onClick: () => smUnmergeSel() },
@@ -14601,7 +14749,7 @@ const smUnmergeTargets = () => {
   const bTd = extra => ({ border: "1px solid #000", padding: 0, height: 21, ...(extra || {}) });
   const yl = { background: "#ffff00", color: "#000" };
   const models = (window.__ibaseCatalog && window.__ibaseCatalog.machines || []).map(x => x.model).filter(Boolean);
-  return /*#__PURE__*/React.createElement("div", { onKeyDownCapture: smerOnKeyDown, onFocusCapture: smerOnFocusCapture, onCopyCapture: smerCopy, onPasteCapture: smerPaste }, smMenu ? /*#__PURE__*/React.createElement(IbCtxMenu, { x: smMenu.x, y: smMenu.y, items: smMenu.items, onClose: () => setSmMenu(null) }) : null, /*#__PURE__*/React.createElement("style", null, "td.ib-sm-copied,td.ib-sm-focus{position:relative} td.ib-sm-focus::before{content:\"\";position:absolute;inset:0;border:2px solid #1a73e8;pointer-events:none;z-index:1} td.ib-sm-copied::after{" + IB_ANTS_CSS + "animation:ib-sm-ants .45s linear infinite} .ib-smer-sheet{user-select:none;-webkit-user-select:none} @keyframes ib-sm-ants{to{background-position:8px 0,-8px 100%,0 -8px,100% 8px}} .ib-smer-sheet input:focus,.ib-smer-sheet input:focus-visible{outline:none !important} body.ib-small .ib-smer-sticky{max-height:46vh;overflow-y:auto} body.ib-small .ib-smer-hint{display:none}"),  /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", { className: "ib-smer-root", onKeyDownCapture: smerOnKeyDown, onFocusCapture: smerOnFocusCapture, onCopyCapture: smerCopy, onPasteCapture: smerPaste }, smMenu ? /*#__PURE__*/React.createElement(IbCtxMenu, { x: smMenu.x, y: smMenu.y, items: smMenu.items, onClose: () => setSmMenu(null) }) : null, /*#__PURE__*/React.createElement("style", null, "td.ib-sm-copied,td.ib-sm-focus{position:relative} td.ib-sm-focus::before{content:\"\";position:absolute;inset:0;border:2px solid #1a73e8;pointer-events:none;z-index:1} td.ib-sm-copied::after{" + IB_ANTS_CSS + "animation:ib-sm-ants .45s linear infinite} .ib-smer-sheet{user-select:none;-webkit-user-select:none} @keyframes ib-sm-ants{to{background-position:8px 0,-8px 100%,0 -8px,100% 8px}} .ib-smer-sheet input:focus,.ib-smer-sheet input:focus-visible{outline:none !important} body.ib-small .ib-smer-sticky{max-height:46vh;overflow-y:auto} body.ib-small .ib-smer-hint{display:none}"),  /*#__PURE__*/React.createElement("div", {
     className: "ib-smer-sticky",
     style: { position: "sticky", top: smStickTop, zIndex: 40, background: "var(--c-bg)", padding: "8px 0 4px", marginBottom: 10, boxShadow: "0 6px 14px rgba(0,0,0,.35)" }
   }, /*#__PURE__*/React.createElement("div", {
@@ -14721,7 +14869,13 @@ const smUnmergeTargets = () => {
     title: "Split merged cells in the selection back into single cells",
     disabled: !smUnmergeTargets().length, onClick: () => smUnmergeSel(),
     style: { ...btnSt("var(--c-border)", "var(--c-text2)"), opacity: smUnmergeTargets().length ? 1 : 0.5 }
-  }, "\u229f Unmerge"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, smMulti ? smSelList().length + " cells selected \u2014 colours, alignment, Clear and Delete apply to all \u00b7 Ctrl+C copies the block" : smHasCell ? "editing row " + (rowFocus + 1) + " \u00b7 " + String.fromCharCode(65 + SMER_COLS.indexOf(colFocus)) + " " + (SM_COL_NAME[colFocus] || colFocus) : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "\u00b7 Ctrl+C / Ctrl+V copy with colors \u00b7 Esc cancels \u00b7 arrows / Enter move \u00b7 Ctrl+Z undo \u00b7 Ctrl+Y redo"))), profile && profile.isAdmin ? /*#__PURE__*/React.createElement("div", {
+  }, "\u229f Unmerge"), /*#__PURE__*/React.createElement("button", {
+    title: "Undo (Ctrl+Z)", onMouseDown: e => e.preventDefault(), onClick: () => smerHist.undo(),
+    style: btnSt("var(--c-border)", "var(--c-text2)")
+  }, "\u21b6 Undo"), /*#__PURE__*/React.createElement("button", {
+    title: "Redo (Ctrl+Y)", onMouseDown: e => e.preventDefault(), onClick: () => smerHist.redo(),
+    style: btnSt("var(--c-border)", "var(--c-text2)")
+  }, "\u21b7 Redo"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, smMulti ? smSelList().length + " cells selected \u2014 colours, alignment, Clear and Delete apply to all \u00b7 Ctrl+C copies the block" : smHasCell ? "editing row " + (rowFocus + 1) + " \u00b7 " + String.fromCharCode(65 + SMER_COLS.indexOf(colFocus)) + " " + (SM_COL_NAME[colFocus] || colFocus) : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "\u00b7 Ctrl+C / Ctrl+V copy with colors \u00b7 Esc cancels \u00b7 arrows / Enter move \u00b7 Ctrl+Z undo \u00b7 Ctrl+Y redo"))), profile && profile.isAdmin ? /*#__PURE__*/React.createElement("div", {
     style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8, fontSize: 11.5, color: "var(--c-text3)" }
   }, /*#__PURE__*/React.createElement("span", { style: { fontWeight: 700 } }, "🖼 Sheet logo (admin):"), /*#__PURE__*/React.createElement("input", {
     type: "file",
@@ -20496,6 +20650,41 @@ function tabAnimPrefs(ui) {
   }
   return { content: c || "default", tabs: t || "default" };
 }
+// v389: open / close the tab bar (a class on the bar itself — no React re-render on every hover)
+// v389: on phones a page slightly wider than the screen makes the browser's layout viewport taller
+// than what is visible, which would push the bottom tab bar (and its ••• button) off screen.
+// --ib-vvb is the gap between the two; the phone CSS lifts the bar by it.
+(function ibVisibleBottom() {
+  try {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const up = () => {
+      let off = 0;
+      if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth > 0) {
+        const seen = window.innerHeight - (vv.offsetTop + vv.height);                              // hidden below the visible area
+        const wide = Math.ceil(window.innerHeight * (1 - (vv.width * vv.scale) / window.innerWidth)); // part caused by the extra page width (not the keyboard / pinch zoom)
+        off = Math.max(0, Math.min(Math.round(seen), wide));
+      }
+      document.documentElement.style.setProperty("--ib-vvb", off + "px");
+    };
+    vv.addEventListener("resize", up); vv.addEventListener("scroll", up); window.addEventListener("resize", up);
+    up(); setTimeout(up, 400); setTimeout(up, 1500);
+  } catch (e) {}
+})();
+function ibDockOpen(bar, open) {
+  if (!bar) return;
+  const was = bar.classList.contains("ib-dock-open");
+  if (!!open === was) return;
+  bar.classList.toggle("ib-dock-open", !!open);
+  if (open) {
+    const away = ev => { if (!bar.contains(ev.target)) { bar.__ibHold = false; ibDockOpen(bar, false); } };
+    bar.__ibAway = away;
+    setTimeout(() => { if (bar.__ibAway === away) document.addEventListener("pointerdown", away, true); }, 0);
+  } else {
+    if (bar.__ibAway) { document.removeEventListener("pointerdown", bar.__ibAway, true); bar.__ibAway = null; }
+    bar.querySelectorAll(".ib-nav-btn").forEach(b2 => { b2.style.transform = ""; b2.style.zIndex = ""; b2.style.removeProperty("--sc"); });
+  }
+}
 function ibWobblePlace(prev, animate) {
   try {
     const rail = document.querySelector(".ib-siderail");
@@ -24213,16 +24402,20 @@ function App() {
   }));
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "ib-siderail",
+    onPointerEnter: e => { if (e.pointerType !== "touch" && !e.currentTarget.__ibHold) ibDockOpen(e.currentTarget, true); }, // v389
+    onBlur: e => { const bar = e.currentTarget; if (e.relatedTarget && !bar.contains(e.relatedTarget)) { bar.__ibHold = false; ibDockOpen(bar, false); } }, // focus moved elsewhere (keyboard)
     onPointerMove: e => {
       // Pointer events so a TABLET PEN works too; a finger stays excluded
       // (it would fight the bar's own scrolling). The bar remembers the
       // pointer's X so the wave can be RE-APPLIED right after a click
       // re-render (see the tab button's onClick).
       if (e.pointerType === "touch") return;
+      if (!e.currentTarget.__ibHold && !e.currentTarget.classList.contains("ib-dock-open")) ibDockOpen(e.currentTarget, true);
       e.currentTarget.__ibmx = e.clientX;
       dockMagnify(e.currentTarget, e.clientX);
     },
     onPointerLeave: e => {
+      if (e.pointerType !== "touch") { e.currentTarget.__ibHold = false; ibDockOpen(e.currentTarget, false); } // v389: tuck the tabs away
       e.currentTarget.querySelectorAll(".ib-nav-btn").forEach(b => {
         b.style.transition = ""; // restore the CSS transition first…
         b.style.transform = ""; // …so the settle back to rest animates
@@ -24251,10 +24444,18 @@ function App() {
       zIndex: 60,
       overflow: "visible"
     }
-  }, tabAnimStyle(uiAnim, "tabs") === "wobble" && /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button", className: "ib-dock-dots", "aria-label": "Show the tabs", title: "Tabs \u2014 hover (or tap) to open",
+    onClick: e => {
+      const bar = e.currentTarget.parentElement, kb = e.detail === 0;
+      bar.__ibHold = false;
+      ibDockOpen(bar, !bar.classList.contains("ib-dock-open"));
+      if (kb) setTimeout(() => { const a = bar.querySelector(".ib-nav-btn.ib-nav-active") || bar.querySelector(".ib-nav-btn"); if (a) a.focus(); }, 0); // keyboard: land on the current tab
+    }
+  }, /*#__PURE__*/React.createElement("i", null), /*#__PURE__*/React.createElement("i", null), /*#__PURE__*/React.createElement("i", null)), tabAnimStyle(uiAnim, "tabs") === "wobble" && /*#__PURE__*/React.createElement("span", {
     className: "ib-wob-pill",
     "aria-hidden": "true"
-  }), TABS.map(t => {
+  }), TABS.map((t, ti) => {
     const parts = t.label.split(" ");
     const icon = parts[0];
     const name = parts.slice(1).join(" ");
@@ -24271,6 +24472,8 @@ function App() {
         window.__ibClickT = performance.now(); // tracer: the true click instant
         window.__ibClickTab = t.id;
         const bar = e.currentTarget.parentElement;
+        // v389: let the selection animation play, then tuck the tabs away (re-opens when the pointer comes back)
+        if (bar) { bar.__ibHold = true; clearTimeout(bar.__ibCloseT); bar.__ibCloseT = setTimeout(() => { if (bar.__ibHold) ibDockOpen(bar, false); }, 650); }
         setTab(t.id);
         requestAnimationFrame(() => {
           if (bar && bar.__ibmx != null) dockMagnify(bar, bar.__ibmx);
@@ -24278,6 +24481,7 @@ function App() {
       },
       onPointerLeave: e => e.currentTarget.classList.remove("ib-nav-clicked"),
       style: {
+        "--ib-i": ti,
         background: "transparent",
         border: "none",
         color: active ? "var(--c-key)" : "var(--c-text3)",
