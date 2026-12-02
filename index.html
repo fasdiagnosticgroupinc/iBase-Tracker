@@ -634,7 +634,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v386";
+  window.__IBASE_BUILD = "v387";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -3650,6 +3650,9 @@ function Login({
   const [pw, setPw] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
+  // v387: tell the user WHY they are looking at the sign-in screen
+  const [why, setWhy] = useState(() => ibSignOutReason());
+  useEffect(() => { const h = () => setWhy(ibSignOutReason()); window.addEventListener("ib-signout-reason", h); return () => window.removeEventListener("ib-signout-reason", h); }, []);
   async function submit() {
     const em = cleanEmail(email);
     if (!EMAIL_RX.test(em)) {
@@ -3757,7 +3760,13 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v386"), /*#__PURE__*/React.createElement(React.Fragment, null,
+  }, "version: v387"), why ? /*#__PURE__*/React.createElement("div", {
+    className: "ib-signout-notice", role: "status",
+    style: { position: "relative", margin: "-12px 0 18px", padding: "10px 30px 10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.45, textAlign: "left", border: "1px solid " + (why.r === "manual" ? "#38bdf855" : "#fbbf2466"), background: why.r === "manual" ? "rgba(56,189,248,.10)" : "rgba(251,191,36,.10)", color: "var(--c-text2)" }
+  }, /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: 12.5, color: why.r === "manual" ? "#38bdf8" : "#fbbf24", marginBottom: 2 } }, why.r === "idle" ? "\ud83d\udd12 Your session expired due to inactivity" : why.r === "manual" ? "\ud83d\udc4b You have been logged out" : "\ud83d\udd12 Your session has ended"), why.r === "idle" ? "You were signed out automatically after " + IB_IDLE_MIN + " minutes without activity, to keep iBase secure. Please sign in again." : why.r === "manual" ? "You signed out of iBase. Sign in again to continue." : "Please sign in again to continue.", /*#__PURE__*/React.createElement("span", { style: { display: "block", fontSize: 10.5, color: "var(--c-text5)", marginTop: 3 } }, "at " + fmtManilaTime(new Date(why.t)).replace(/:\d\d(\s?[AP]M)$/i, "$1") + " (Manila time)"), /*#__PURE__*/React.createElement("button", {
+    title: "Dismiss", onClick: () => { try { sessionStorage.removeItem("ibase_signout_reason"); } catch (e) {} setWhy(null); },
+    style: { position: "absolute", top: 4, right: 6, background: "none", border: "none", color: "var(--c-text4)", cursor: "pointer", fontSize: 14 }
+  }, "\u2715")) : null, /*#__PURE__*/React.createElement(React.Fragment, null,
   /*#__PURE__*/React.createElement("label", {
     style: labelSt
   }, "Email"), /*#__PURE__*/React.createElement("input", {
@@ -12727,14 +12736,28 @@ function WpoaTab({ profile, notify }) {
   const [recentColors, setRecentColors] = useState(() => wpRecentLoad("bg"));
   const [recentFonts, setRecentFonts] = useState(() => wpRecentLoad("fc"));
   const [wpCopied, setWpCopied] = useState(""); // v382: week|cell of the last Ctrl+C (marching ants)
+  const [wpSel, setWpSel] = useState(null); // v387: multi-cell selection {sec, r1,c1 (anchor), r2,c2}
+  const [wpCopyRange, setWpCopyRange] = useState(null); // v387: copied range {week, sec, r1..c2}
+  const wpLastBatch = React.useRef({ t: 0, key: "", entry: null });
+  const wpCols = useIbColors(profile); // v387: saved colours + last-used picker colours
+  // v387: Ctrl+C / Ctrl+V / Delete act on the selected cells even when the focus is on the toolbar or the
+  // page (e.g. right after picking a colour) — only while this sheet is on screen and nothing else is typed in.
+  const wpGlobal = React.useRef(null);
+  useEffect(() => {
+    const kd = ev => { if (wpGlobal.current) wpGlobal.current(ev, "key"); };
+    const cp = ev => { if (wpGlobal.current) wpGlobal.current(ev, "copy"); };
+    const ps = ev => { if (wpGlobal.current) wpGlobal.current(ev, "paste"); };
+    window.addEventListener("keydown", kd, true); window.addEventListener("copy", cp, true); window.addEventListener("paste", ps, true);
+    return () => { window.removeEventListener("keydown", kd, true); window.removeEventListener("copy", cp, true); window.removeEventListener("paste", ps, true); };
+  }, []);
   // v383: Esc removes the copy border wherever the focus is (toolbar, name list, blank page…).
   useEffect(() => {
-    if (!wpCopied) return;
-    const h = ev => { if (ev.key === "Escape" || ev.key === "Esc") setWpCopied(""); };
+    if (!wpCopied && !wpCopyRange) return;
+    const h = ev => { if (ev.key === "Escape" || ev.key === "Esc") { setWpCopied(""); setWpCopyRange(null); } };
     window.addEventListener("keydown", h, true);
     window.addEventListener("keyup", h, true);
     return () => { window.removeEventListener("keydown", h, true); window.removeEventListener("keyup", h, true); };
-  }, [wpCopied]);
+  }, [wpCopied, wpCopyRange]);
   useEffect(() => { try { localStorage.setItem(wpRecentKey("bg"), JSON.stringify(recentColors)); } catch (e) {} }, [recentColors]);
   useEffect(() => { try { localStorage.setItem(wpRecentKey("fc"), JSON.stringify(recentFonts)); } catch (e) {} }, [recentFonts]);
   // Debounced: dragging inside the colour picker fires many changes — only the colour you settle on is kept.
@@ -12820,6 +12843,7 @@ function WpoaTab({ profile, notify }) {
     setLocalOv({});
     prevCellsRef.current = null;
     setFocusCell(null);
+    setWpSel(null);
     const un = db.collection("wpoa").doc("w_" + week).onSnapshot(sn => {
       if (sn && sn.exists === false && !migTried.current[week]) {
         // This Monday-keyed week has no document yet. Before v165 the same week
@@ -12932,13 +12956,15 @@ function WpoaTab({ profile, notify }) {
     setLocalOv(ov => ({ ...ov, ["o:" + sec]: nxt }));
     push({ ["order_" + sec]: nxt });
   };
-  const applyFmt = patch => { if (!focusCell) return; if (patch.bg) pushRecent(patch.bg); if (patch.fc) pushRecentFont(patch.fc); writeCell(focusCell.sec, focusCell.pid, focusCell.di, focusCell.li, patch); };
+  const applyFmt = patch => { if (!focusCell && !wpMulti) return; if (patch.bg) pushRecent(patch.bg); if (patch.fc) pushRecentFont(patch.fc); if (wpMulti) { writeCells(wpSelCells().map(x => ({ ...x, patch: patch })), "fmt:" + Object.keys(patch).join(",") + ":" + wpSel.sec + JSON.stringify(wpSelN)); return; } writeCell(focusCell.sec, focusCell.pid, focusCell.di, focusCell.li, patch); };
   // Apply a fill color to an ENTIRE day column (every person, all 3 lines) of the focused section.
   const fillColumn = col => {
     if (!focusCell) return;
     pushRecent(col);
     const sec = focusCell.sec, di = focusCell.di;
-    orderOf(sec).forEach(pid => { [0, 1, 2].forEach(li => { writeCell(sec, pid, di, li, { bg: col }); }); });
+    const list = [];
+    orderOf(sec).forEach(pid => { [0, 1, 2].forEach(li => { list.push({ sec: sec, pid: pid, di: di, li: li, patch: { bg: col } }); }); });
+    writeCells(list, "fillcol:" + sec + ":" + di); // v387: one undo step
   }
   const wpoaUndo = () => {
     if (!wpoaPast.current.length) return false;
@@ -12987,6 +13013,145 @@ function WpoaTab({ profile, notify }) {
     setTimeout(() => { try { w2.print(); } catch (e) {} }, 300);
   }
   if (remote === null) return /*#__PURE__*/React.createElement("div", { style: { color: "var(--c-text4)", fontSize: 13 } }, "Loading the week…");
+  // ── v387: MULTI-CELL SELECTION (like Excel) ───────────────────────────────────
+  // Drag across cells, shift-click to extend, or click a column letter / row number. Colours,
+  // alignment and Clear apply to every selected cell; Delete clears them; Ctrl+C copies the block
+  // (Excel-compatible text + colours) and Ctrl+V pastes a block starting at the cell you're in.
+  const wpRows = sec => { const a = []; orderOf(sec).forEach(p => [0, 1, 2].forEach(l => a.push([p, l]))); return a; };
+  const wpRowIx = (sec, pid, li) => { const ix = orderOf(sec).indexOf(pid); return ix < 0 ? -1 : ix * 3 + li; };
+  const wpPos = key => { const ps = String(key || "").split("_"); if (ps.length < 4) return null; const r = wpRowIx(ps[0], ps[1], +ps[3]); return r < 0 ? null : { sec: ps[0], pid: ps[1], di: +ps[2], li: +ps[3], r: r, c: +ps[2] }; };
+  const wpSelN = wpSel ? ibRangeNorm(wpSel) : null;
+  const wpMulti = !!(wpSelN && (wpSelN.r1 !== wpSelN.r2 || wpSelN.c1 !== wpSelN.c2));
+  const wpSelCells = () => {
+    if (!wpMulti) return [];
+    const rows = wpRows(wpSel.sec), out = [];
+    for (let r = wpSelN.r1; r <= wpSelN.r2; r++) for (let c = wpSelN.c1; c <= wpSelN.c2; c++) if (rows[r] && c >= 0 && c <= 6) out.push({ sec: wpSel.sec, pid: rows[r][0], li: rows[r][1], di: c });
+    return out;
+  };
+  // Several cells in ONE undo step (colour-picker drags on the same cells merge into that step).
+  const writeCells = (list, mk) => {
+    if (!list.length) return;
+    const now = Date.now(), lb = wpLastBatch.current;
+    const merge = !!(mk && lb.key === mk && now - lb.t < 700 && wpoaPast.current.length && wpoaPast.current[wpoaPast.current.length - 1] === lb.entry);
+    const ent = merge ? lb.entry : [];
+    list.forEach(x => {
+      const fk = x.sec + "_" + x.pid + "_" + x.di + "_" + x.li;
+      const cur = { ...cellOf(x.sec, x.pid, x.di, x.li) };
+      const after = { ...cur, ...x.patch };
+      const ex = merge ? ent.find(z => z.fk === fk) : null;
+      if (ex) ex.after = after; else ent.push({ fk: fk, sec: x.sec, pid: x.pid, di: x.di, li: x.li, before: cur, after: after });
+      stage("c:" + fk, after, { cells: { [fk]: after } });
+    });
+    if (merge) lb.t = now; else { wpoaHistPush(ent); wpLastBatch.current = { t: now, key: mk || "", entry: ent }; }
+  };
+  const wpFocusCellEl = (sec, pid, di, li) => { try { const el = document.querySelector('[data-wc="' + sec + "_" + pid + "_" + di + "_" + li + '"]'); if (el) el.focus(); } catch (e) {} };
+  const wpDrag = (sec, r0, c0) => {
+    const move = ev => {
+      if (!(ev.buttons & 1)) { up(); return; }
+      const t = document.elementFromPoint(ev.clientX, ev.clientY);
+      const x = t && t.closest ? t.closest("[data-wc]") : null;
+      if (!x) return;
+      const q = wpPos(x.getAttribute("data-wc"));
+      if (!q || q.sec !== sec) return;
+      setWpSel(s0 => s0 && s0.sec === sec && (s0.r2 !== q.r || s0.c2 !== q.c) ? { ...s0, r2: q.r, c2: q.c } : s0);
+      if (q.r !== r0 || q.c !== c0) { try { const a = document.activeElement; if (a && a.setSelectionRange && a.value != null) a.setSelectionRange(a.value.length, a.value.length); } catch (e2) {} }
+    };
+    const up = () => { window.removeEventListener("mousemove", move, true); window.removeEventListener("mouseup", up, true); };
+    window.addEventListener("mousemove", move, true);
+    window.addEventListener("mouseup", up, true);
+  };
+  const wpMouseDown = e => {
+    if (e.button !== 0) return;
+    const el = e.target && e.target.closest ? e.target.closest("[data-wc]") : null;
+    if (!el) return;
+    const p = wpPos(el.getAttribute("data-wc"));
+    if (!p) return;
+    if (e.shiftKey && wpSel && wpSel.sec === p.sec) { e.preventDefault(); setWpSel(s0 => ({ ...s0, r2: p.r, c2: p.c })); wpDrag(p.sec, wpSel.r1, wpSel.c1); return; }
+    setWpSel({ sec: p.sec, r1: p.r, c1: p.c, r2: p.r, c2: p.c });
+    wpDrag(p.sec, p.r, p.c);
+  };
+  const wpSelCol = (e, sec, c) => {
+    e.preventDefault();
+    const rows = wpRows(sec), n = rows.length - 1;
+    if (n < 0) return;
+    if (e.shiftKey && wpSel && wpSel.sec === sec) { setWpSel(s0 => ({ ...s0, r1: 0, r2: n, c2: c })); return; }
+    setWpSel({ sec: sec, r1: 0, c1: c, r2: n, c2: c });
+    wpFocusCellEl(sec, rows[0][0], c, rows[0][1]);
+  };
+  const wpSelRow = (e, sec, r) => {
+    e.preventDefault();
+    const rows = wpRows(sec);
+    if (!rows[r]) return;
+    if (e.shiftKey && wpSel && wpSel.sec === sec) { setWpSel(s0 => ({ ...s0, r2: r, c1: 0, c2: 6 })); return; }
+    setWpSel({ sec: sec, r1: r, c1: 0, r2: r, c2: 6 });
+    wpFocusCellEl(sec, rows[r][0], 0, rows[r][1]);
+  };
+  // moving into another cell with the keyboard (arrows, Enter, Tab) ends a multi-selection
+  const wpFocusSel = (sec, pid, di, li) => { const r = wpRowIx(sec, pid, li); setWpSel(s0 => s0 && s0.sec === sec && s0.r1 === r && s0.c1 === di ? s0 : { sec: sec, r1: r, c1: di, r2: r, c2: di }); };
+  const wpCopySel = () => {
+    const rows = wpRows(wpSel.sec), cells = [];
+    for (let r = wpSelN.r1; r <= wpSelN.r2; r++) {
+      const row = [];
+      for (let c = wpSelN.c1; c <= wpSelN.c2; c++) { const rr = rows[r]; const cc = rr ? cellOf(wpSel.sec, rr[0], c, rr[1]) : {}; row.push({ t: cc.t || "", bg: cc.bg || "", fc: cc.fc || "", al: cc.al || "" }); }
+      cells.push(row);
+    }
+    const text = ibTSV(cells);
+    IBASE_CLIP.range = { text: text, cells: cells };
+    IBASE_CLIP.wpoa = null; IBASE_CLIP.smer = null; IBASE_CLIP.v = text;
+    setWpCopied(""); setWpCopyRange({ week: week, sec: wpSel.sec, ...wpSelN });
+    return text;
+  };
+  // Paste text / a copied block at row r, column c of a sheet. One copied cell onto a multi-cell
+  // selection fills every selected cell (like Excel). Returns true when it handled the paste.
+  const wpPatchOf = cl => cl.bg === undefined ? { t: cl.t == null ? "" : String(cl.t) } : { t: cl.t == null ? "" : String(cl.t), bg: cl.bg || "", fc: cl.fc || "", al: cl.al || "" };
+  const wpPasteBlock = (sec, r0, c0, txt) => {
+    setWpCopied(""); setWpCopyRange(null); // pasting ends the moving copy border
+    const rg = IBASE_CLIP.range, tsv = ibParseTSV(txt);
+    let block = null;
+    if (rg && txt !== null && ibSameText(txt, rg.text)) block = rg.cells;
+    else if (tsv) block = tsv.map(row => row.map(t => ({ t: t })));
+    else {
+      const one = [IBASE_CLIP.wpoa, IBASE_CLIP.smer].find(c2 => c2 && (txt === null || txt === c2.t));
+      if (one) block = [[{ t: one.t, bg: one.bg || "", fc: one.fc || "", al: one.al || "" }]];
+      else if (txt !== null) block = [[{ t: txt }]];
+    }
+    if (!block || !block.length) return false;
+    const rows = wpRows(sec);
+    if (block.length === 1 && block[0].length === 1 && wpMulti && wpSel.sec === sec) {
+      writeCells(wpSelCells().map(x => ({ ...x, patch: wpPatchOf(block[0][0]) })));
+      return true;
+    }
+    const list = [];
+    block.forEach((row, i) => row.forEach((cl, j) => {
+      const rr = rows[r0 + i], c = c0 + j;
+      if (!rr || c > 6) return;
+      list.push({ sec: sec, pid: rr[0], li: rr[1], di: c, patch: wpPatchOf(cl) });
+    }));
+    writeCells(list);
+    const h = block.length, w = Math.max(1, ...block.map(r => r.length));
+    setWpSel({ sec: sec, r1: r0, c1: c0, r2: Math.min(rows.length - 1, r0 + h - 1), c2: Math.min(6, c0 + w - 1) });
+    return true;
+  };
+  wpGlobal.current = (ev, kind) => {
+    const a = document.activeElement;
+    if (a && a.closest && a.closest("[data-wc]")) return; // a sheet cell has its own handlers
+    if (a && (a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable || (a.tagName === "INPUT" && !/^(color|button|checkbox|radio|range|submit|reset|file)$/i.test(a.type || "")))) return;
+    const sh = document.querySelector(".ib-wpoa-sheet");
+    if (!sh || !sh.offsetParent) return; // this tab isn't on screen
+    if (kind === "copy") { try { if (String(window.getSelection() || "")) return; } catch (e2) {} }
+    if (!wpSelN) return;
+    if (kind === "copy") { const tx = wpCopySel(); try { ev.clipboardData.setData("text/plain", tx); ev.preventDefault(); } catch (e2) {} return; }
+    if (kind === "paste") { let txt = null; try { txt = ev.clipboardData.getData("text/plain"); } catch (e2) {} if (wpPasteBlock(wpSel.sec, wpSelN.r1, wpSelN.c1, txt)) ev.preventDefault(); return; }
+    if ((ev.key === "Delete" || ev.key === "Backspace") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      const rows = wpRows(wpSel.sec), list = [];
+      for (let r = wpSelN.r1; r <= wpSelN.r2; r++) for (let c = wpSelN.c1; c <= wpSelN.c2; c++) if (rows[r]) list.push({ sec: wpSel.sec, pid: rows[r][0], li: rows[r][1], di: c, patch: { t: "" } });
+      writeCells(list);
+    }
+  };
+  const wpInCopy = (sec, r, c) => !!(wpCopyRange && wpCopyRange.week === week && wpCopyRange.sec === sec && ibInRange(wpCopyRange, r, c));
+  const wpColOn = (sec, ci) => ci >= 1 && (!!(focusCell && focusCell.sec === sec && focusCell.di + 1 === ci) || (wpMulti && wpSel.sec === sec && ci - 1 >= wpSelN.c1 && ci - 1 <= wpSelN.c2));
+  const wpRowOn = (sec, n) => wpRowOf(sec) === n || (wpMulti && wpSel.sec === sec && n - 4 >= wpSelN.r1 && n - 4 <= wpSelN.r2);
   // v381: Sheets-style cell behaviour.
   //  · Copy a cell (nothing or everything selected) → text + fill + font colour + alignment; pasting it
   //    into another cell (this or any week) applies all of them. A partial text selection copies text only.
@@ -13001,7 +13166,12 @@ function WpoaTab({ profile, notify }) {
     return false;
   };
   const wpCellKey = (e, sec, pid, di, li) => {
-    if (e.key === "Escape" && wpCopied) { setWpCopied(""); e.preventDefault(); return; }
+    if (e.key === "Escape" && (wpCopied || wpCopyRange)) { setWpCopied(""); setWpCopyRange(null); e.preventDefault(); return; }
+    if ((e.key === "Delete" || e.key === "Backspace") && wpMulti && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      writeCells(wpSelCells().map(x => ({ ...x, patch: { t: "" } }))); // v387: clear every selected cell (colours stay)
+      return;
+    }
     if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (e.nativeEvent && e.nativeEvent.isComposing) return;
       e.preventDefault();
@@ -13014,8 +13184,14 @@ function WpoaTab({ profile, notify }) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "c" && wpMulti) {
+        const tx = wpCopySel();
+        try { navigator.clipboard && navigator.clipboard.writeText(tx); } catch (e2) {}
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "c" && e.target.selectionStart === e.target.selectionEnd) {
         const c = cellOf(sec, pid, di, li);
+        IBASE_CLIP.range = null; setWpCopyRange(null);
         setWpCopied(week + "|" + sec + "_" + pid + "_" + di + "_" + li);
         IBASE_CLIP.wpoa = { t: c.t || "", bg: c.bg || "", fc: c.fc || "", al: c.al || "" };
         try { navigator.clipboard && navigator.clipboard.writeText(c.t || ""); } catch (e2) {}
@@ -13036,8 +13212,10 @@ function WpoaTab({ profile, notify }) {
   };
   const wpCellCopy = (e, sec, pid, di, li) => {
     const el = e.target;
+    if (wpMulti) { const tx = wpCopySel(); try { e.clipboardData.setData("text/plain", tx); e.preventDefault(); } catch (e2) {} return; }
     if (!wpFullSel(el)) { IBASE_CLIP.wpoa = null; setWpCopied(""); return; }
     const c = cellOf(sec, pid, di, li);
+    IBASE_CLIP.range = null; setWpCopyRange(null);
     setWpCopied(week + "|" + sec + "_" + pid + "_" + di + "_" + li);
     IBASE_CLIP.wpoa = { t: c.t || "", bg: c.bg || "", fc: c.fc || "", al: c.al || "" };
     IBASE_CLIP.v = c.t || "";
@@ -13046,6 +13224,15 @@ function WpoaTab({ profile, notify }) {
   const wpCellPaste = (e, sec, pid, di, li) => {
     let txt = null;
     try { txt = e.clipboardData.getData("text/plain"); } catch (e2) {}
+    setWpCopied(""); setWpCopyRange(null); // v387: pasting ends the moving copy border
+    // v387: a copied BLOCK (iBase range, or several cells from Excel / Google Sheets), or anything
+    // pasted onto a multi-cell selection
+    const rg0 = IBASE_CLIP.range;
+    if ((rg0 && txt !== null && ibSameText(txt, rg0.text)) || ibParseTSV(txt) || wpMulti) {
+      const st = wpMulti && wpSel.sec === sec ? { r: wpSelN.r1, c: wpSelN.c1 } : { r: wpRowIx(sec, pid, li), c: di };
+      if (wpPasteBlock(sec, st.r, st.c, txt)) e.preventDefault();
+      return;
+    }
     // v384: a WPOA or a SMER cell copy pastes with its fill / font colour / alignment
     const clip = [IBASE_CLIP.wpoa, IBASE_CLIP.smer].find(c => c && (txt === null || txt === c.t));
     if (!clip) return; // something else was copied since → normal text paste
@@ -13067,13 +13254,13 @@ function WpoaTab({ profile, notify }) {
     return /*#__PURE__*/React.createElement("input", {
       value: c.t,
       onChange: e => { if (wpCopied === week + "|" + pkey) setWpCopied(""); writeCell(sec, pid, di, li, { t: e.target.value }); },
-      onFocus: () => setFocusCell({ sec: sec, pid: pid, di: di, li: li }),
+      onFocus: () => { setFocusCell({ sec: sec, pid: pid, di: di, li: li }); wpFocusSel(sec, pid, di, li); },
       "data-wc": pkey,
       onKeyDown: e => wpCellKey(e, sec, pid, di, li),
       onCopy: e => wpCellCopy(e, sec, pid, di, li),
       onPaste: e => wpCellPaste(e, sec, pid, di, li),
       title: oc ? "\u270e " + (wpoaDisp(on) || "A teammate") + " is editing this cell right now" : undefined,
-      style: { width: "100%", boxSizing: "border-box", border: "none", outline: "none", background: c.bg || "transparent", color: c.fc || "#000", textAlign: c.al || "center", fontSize: 11, fontFamily: "Arial, Helvetica, sans-serif", padding: "1px 3px", height: 19, boxShadow: oc ? "inset 0 0 0 2px " + oc : (focusCell && focusCell.sec === sec && focusCell.pid === pid && focusCell.di === di && focusCell.li === li) ? "inset 0 0 0 2px #1a73e8" : "none" }
+      style: { width: "100%", boxSizing: "border-box", border: "none", outline: "none", background: c.bg || "transparent", color: c.fc || "#000", textAlign: c.al || "center", fontSize: 11, fontFamily: "Arial, Helvetica, sans-serif", padding: "1px 3px", height: 19, boxShadow: [oc ? "inset 0 0 0 2px " + oc : (focusCell && focusCell.sec === sec && focusCell.pid === pid && focusCell.di === di && focusCell.li === li) ? "inset 0 0 0 2px #1a73e8" : "", wpMulti && wpSel.sec === sec ? ibSelShadow(wpSelN, wpRowIx(sec, pid, li), di) : ""].filter(Boolean).join(", ") || "none" }
     });
   };
   // v379: spreadsheet-style headers (screen only — printing uses gridHTML). Column letters A (names)
@@ -13082,11 +13269,12 @@ function WpoaTab({ profile, notify }) {
   const wpRowOf = sec => focusCell && focusCell.sec === sec ? 4 + orderOf(sec).indexOf(focusCell.pid) * 3 + focusCell.li : -1;
   const wpHdrSt = (on, side) => ({ border: CELLBORDER, boxSizing: "border-box", background: on ? "#d3e3fd" : "#f1f3f4", color: on ? "#0b57d0" : "#5f6368", fontWeight: on ? 800 : 600, fontSize: 10.5, fontFamily: "Arial, Helvetica, sans-serif", textAlign: "center", verticalAlign: "middle", padding: 0, height: 18, userSelect: "none", transition: "background .15s, color .15s", textShadow: on ? "0 0 6px rgba(26,115,232,.75)" : "none" });
   const WPOPT = { background: "#fff", color: "#000" }; // v380: dropdown list always black-on-white, every theme
-  const wpGutter = (sec, n) => /*#__PURE__*/React.createElement("td", { key: "rn" + n, title: "Row " + n, style: wpHdrSt(wpRowOf(sec) === n, true) }, n);
+  const wpGutter = (sec, n) => /*#__PURE__*/React.createElement("td", { key: "rn" + n, title: "Row " + n + (n >= 4 ? " \u2014 click to select the row (shift-click to extend)" : ""), onMouseDown: n >= 4 ? e => wpSelRow(e, sec, n - 4) : undefined, style: { ...wpHdrSt(wpRowOn(sec, n), true), cursor: n >= 4 ? "pointer" : "default" } }, n);
   const grid = sec => /*#__PURE__*/React.createElement("table", {
     className: "ib-wpoa-sheet",
+    onMouseDown: wpMouseDown,
     style: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed", minWidth: 1000, marginBottom: 6 }
-  }, /*#__PURE__*/React.createElement("colgroup", null, /*#__PURE__*/React.createElement("col", { style: { width: 34 } }), /*#__PURE__*/React.createElement("col", { style: { width: "9%" } }), DAYS.map((_, i) => /*#__PURE__*/React.createElement("col", { key: i, style: { width: "13%" } }))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", { style: { ...wpHdrSt(false), background: "#e8eaed" } }), [0, 1, 2, 3, 4, 5, 6, 7].map(ci => /*#__PURE__*/React.createElement("td", { key: "cl" + ci, title: "Column " + wpCol(ci) + (ci ? " — " + DAYS[ci - 1] : " — Names"), style: wpHdrSt(!!(focusCell && focusCell.sec === sec && focusCell.di + 1 === ci)) }, wpCol(ci)))), /*#__PURE__*/React.createElement("tr", null, wpGutter(sec, 1), /*#__PURE__*/React.createElement("td", {
+  }, /*#__PURE__*/React.createElement("colgroup", null, /*#__PURE__*/React.createElement("col", { style: { width: 34 } }), /*#__PURE__*/React.createElement("col", { style: { width: "9%" } }), DAYS.map((_, i) => /*#__PURE__*/React.createElement("col", { key: i, style: { width: "13%" } }))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", { style: { ...wpHdrSt(false), background: "#e8eaed" } }), [0, 1, 2, 3, 4, 5, 6, 7].map(ci => /*#__PURE__*/React.createElement("td", { key: "cl" + ci, title: "Column " + wpCol(ci) + (ci ? " — " + DAYS[ci - 1] + " \u00b7 click to select the column (shift-click to extend)" : " — Names"), onMouseDown: ci ? e => wpSelCol(e, sec, ci - 1) : undefined, style: { ...wpHdrSt(wpColOn(sec, ci)), cursor: ci ? "pointer" : "default" } }, wpCol(ci)))), /*#__PURE__*/React.createElement("tr", null, wpGutter(sec, 1), /*#__PURE__*/React.createElement("td", {
     rowSpan: 3,
     style: { border: CELLBORDER, boxSizing: "border-box", background: "#fff", color: "#000", padding: 0, verticalAlign: "middle" }
   }, /*#__PURE__*/React.createElement("input", {
@@ -13129,8 +13317,8 @@ function WpoaTab({ profile, notify }) {
     style: { position: "absolute", top: 1, right: 1, background: "none", border: "none", cursor: "pointer", fontSize: 9, color: "#a00" }
   }, "✕")) : null, weekDates.map((dt, di) => /*#__PURE__*/React.createElement("td", {
     key: di,
-    className: wpCopied === week + "|" + sec + "_" + pid + "_" + di + "_" + li ? "ib-wp-copied" : undefined,
-    style: { border: CELLBORDER, boxSizing: "border-box", padding: 0, background: "#fff", position: "relative" }
+    className: wpCopied === week + "|" + sec + "_" + pid + "_" + di + "_" + li || wpInCopy(sec, pi * 3 + li, di) ? "ib-wp-copied" : undefined,
+    style: { border: CELLBORDER, boxSizing: "border-box", padding: 0, background: "#fff", position: "relative", ...(wpInCopy(sec, pi * 3 + li, di) ? ibAntVars(wpCopyRange, pi * 3 + li, di) : {}) }
   }, cellIn(sec, pid, di, li))))))));
   const alBtn = (al, sym, tt) => /*#__PURE__*/React.createElement("button", {
     title: tt,
@@ -13140,7 +13328,7 @@ function WpoaTab({ profile, notify }) {
   return /*#__PURE__*/React.createElement("div", { onKeyDownCapture: wpoaOnKeyDown }, /*#__PURE__*/React.createElement("div", {
  className: "ib-wpoa-sticky",
  style: { position: "sticky", top: stickTop, zIndex: 40, background: "var(--c-bg)", padding: "8px 0 2px", marginBottom: 10, boxShadow: "0 6px 14px rgba(0,0,0,.35)" }
- }, /*#__PURE__*/React.createElement("style", null, "body.ib-small .ib-wpoa-sticky{max-height:46vh;overflow-y:auto} body.ib-small .ib-wpoa-hint{display:none} .ib-wpoa-sheet input:focus,.ib-wpoa-sheet input:focus-visible,.ib-wpoa-sheet select:focus,.ib-wpoa-sheet select:focus-visible{outline:none !important;border-color:transparent !important} .ib-wpoa-sheet select,.ib-wpoa-sheet select option{color-scheme:light;background-color:#fff;color:#000} .ib-wp-copied::after{content:'';position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(90deg,#1a73e8 50%,transparent 0) repeat-x 0 0/8px 2px,linear-gradient(90deg,#1a73e8 50%,transparent 0) repeat-x 0 100%/8px 2px,linear-gradient(0deg,#1a73e8 50%,transparent 0) repeat-y 0 0/2px 8px,linear-gradient(0deg,#1a73e8 50%,transparent 0) repeat-y 100% 0/2px 8px;animation:ib-wp-ants .45s linear infinite} @keyframes ib-wp-ants{to{background-position:8px 0,-8px 100%,0 -8px,100% 8px}}"), /*#__PURE__*/React.createElement("div", {
+ }, /*#__PURE__*/React.createElement("style", null, "body.ib-small .ib-wpoa-sticky{max-height:46vh;overflow-y:auto} body.ib-small .ib-wpoa-hint{display:none} .ib-wpoa-sheet input:focus,.ib-wpoa-sheet input:focus-visible,.ib-wpoa-sheet select:focus,.ib-wpoa-sheet select:focus-visible{outline:none !important;border-color:transparent !important} .ib-wpoa-sheet select,.ib-wpoa-sheet select option{color-scheme:light;background-color:#fff;color:#000} .ib-wp-copied::after{" + IB_ANTS_CSS + "animation:ib-wp-ants .45s linear infinite} .ib-wpoa-sheet{user-select:none;-webkit-user-select:none} @keyframes ib-wp-ants{to{background-position:8px 0,-8px 100%,0 -8px,100% 8px}}"), /*#__PURE__*/React.createElement("div", {
  style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }
  }, PERIODS.map(p => /*#__PURE__*/React.createElement("button", {
     key: p.id,
@@ -13191,13 +13379,15 @@ function WpoaTab({ profile, notify }) {
   }, /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text4)" } }, "Selected cell:"), /*#__PURE__*/React.createElement("label", { style: { display: "inline-flex", alignItems: "center", gap: 4, color: "var(--c-text3)" } }, "🎨 Fill", /*#__PURE__*/React.createElement("input", {
     type: "color",
     title: "Cell background color",
-    onChange: e => applyFmt({ bg: e.target.value }),
+    value: wpCols.last.bg,
+    onChange: e => { wpCols.setLastColor("bg", e.target.value); applyFmt({ bg: e.target.value }); },
     style: { width: 30, height: 22, border: "1px solid var(--c-border)", background: "none", cursor: "pointer", padding: 0 }
   })), /*#__PURE__*/React.createElement("label", { title: "Fill the whole day column (all people) with a color", style: { display: "inline-flex", alignItems: "center", gap: 4, color: "var(--c-text3)" } }, "🖍 Fill column", /*#__PURE__*/React.createElement("input", {
     type: "color",
     title: "Highlight the entire day column with this color",
     disabled: !focusCell,
-    onChange: e => fillColumn(e.target.value),
+    value: wpCols.last.bg,
+    onChange: e => { wpCols.setLastColor("bg", e.target.value); fillColumn(e.target.value); },
     style: { width: 30, height: 22, border: "1px solid var(--c-border)", background: "none", cursor: focusCell ? "pointer" : "not-allowed", padding: 0 }
   })), recentColors.length > 0 && /*#__PURE__*/React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 4 } }, /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, "Recent:"), recentColors.map((col, i) => /*#__PURE__*/React.createElement("button", {
     key: "rc" + i,
@@ -13207,18 +13397,19 @@ function WpoaTab({ profile, notify }) {
   }))), /*#__PURE__*/React.createElement("label", { style: { display: "inline-flex", alignItems: "center", gap: 4, color: "var(--c-text3)" } }, "🅰 Font", /*#__PURE__*/React.createElement("input", {
     type: "color",
     title: "Font color",
-    onChange: e => applyFmt({ fc: e.target.value }),
+    value: wpCols.last.fc,
+    onChange: e => { wpCols.setLastColor("fc", e.target.value); applyFmt({ fc: e.target.value }); },
     style: { width: 30, height: 22, border: "1px solid var(--c-border)", background: "none", cursor: "pointer", padding: 0 }
   })), recentFonts.length > 0 && /*#__PURE__*/React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 4 } }, /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, "Recent:"), recentFonts.map((col, i) => /*#__PURE__*/React.createElement("button", {
     key: "rf" + i,
     title: "Reuse font colour " + col,
     onClick: () => applyFmt({ fc: col }),
     style: { width: 18, height: 18, borderRadius: 3, border: "1px solid var(--c-border)", background: "#fff", color: col, cursor: "pointer", padding: 0, fontWeight: 900, fontSize: 12, lineHeight: "16px", fontFamily: "Arial, Helvetica, sans-serif" }
-  }, "A"))), alBtn("left", "⯇ Left", "Align left"), alBtn("center", "≡ Center", "Align center"), alBtn("right", "⯈ Right", "Align right"), /*#__PURE__*/React.createElement("button", {
+  }, "A"))), /*#__PURE__*/React.createElement(IbSavedColors, { cols: wpCols, onBg: col => { wpCols.setLastColor("bg", col); applyFmt({ bg: col }); }, onFc: col => { wpCols.setLastColor("fc", col); applyFmt({ fc: col }); }, onCol: col => { wpCols.setLastColor("bg", col); fillColumn(col); } }), alBtn("left", "⯇ Left", "Align left"), alBtn("center", "≡ Center", "Align center"), alBtn("right", "⯈ Right", "Align right"), /*#__PURE__*/React.createElement("button", {
     title: "Clear this cell's colors",
     style: btnSt("var(--c-border)", "var(--c-text2)"),
     onClick: () => applyFmt({ bg: "", fc: "" })
-  }, "⌫ Clear color"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, focusCell ? "editing " + titleOf(focusCell.sec) + " · row " + (orderOf(focusCell.sec).indexOf(focusCell.pid) + 1) + " · " + DAYS[focusCell.di] : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "· Ctrl+Z undo · Ctrl+Y redo"), /*#__PURE__*/React.createElement("span", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 } }, /*#__PURE__*/React.createElement("select", { value: addSec, title: "Which sheet the new name row goes to", onChange: e => setAddSec(e.target.value), style: { fontSize: 11.5, padding: "3px 6px", background: "var(--c-bg2)", color: "var(--c-text)", border: "1px solid var(--c-border)", borderRadius: 6 } }, SECTIONS.map(sc => /*#__PURE__*/React.createElement("option", { key: sc.sec, value: sc.sec }, titleOf(sc.sec)))), /*#__PURE__*/React.createElement("button", { style: btnSt("var(--c-border)", "var(--c-text2)"), title: "Add a new name row to the chosen sheet (works on any week or year)", onClick: () => addPerson(addSec) }, "➕ Add name")))), /*#__PURE__*/React.createElement("div", {
+  }, "⌫ Clear color"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, wpMulti ? wpSelCells().length + " cells selected \u2014 colours, alignment, Clear and Delete apply to all \u00b7 Ctrl+C copies the block" : focusCell ? "editing " + titleOf(focusCell.sec) + " · row " + (orderOf(focusCell.sec).indexOf(focusCell.pid) + 1) + " · " + DAYS[focusCell.di] : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "· Ctrl+Z undo · Ctrl+Y redo"), /*#__PURE__*/React.createElement("span", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 } }, /*#__PURE__*/React.createElement("select", { value: addSec, title: "Which sheet the new name row goes to", onChange: e => setAddSec(e.target.value), style: { fontSize: 11.5, padding: "3px 6px", background: "var(--c-bg2)", color: "var(--c-text)", border: "1px solid var(--c-border)", borderRadius: 6 } }, SECTIONS.map(sc => /*#__PURE__*/React.createElement("option", { key: sc.sec, value: sc.sec }, titleOf(sc.sec)))), /*#__PURE__*/React.createElement("button", { style: btnSt("var(--c-border)", "var(--c-text2)"), title: "Add a new name row to the chosen sheet (works on any week or year)", onClick: () => addPerson(addSec) }, "➕ Add name")))), /*#__PURE__*/React.createElement("div", {
     style: { background: "#fff", color: "#000", border: "1px solid var(--c-border)", borderRadius: 6, padding: "12px 14px", overflowX: "auto", boxShadow: "0 6px 24px rgba(0,0,0,.25)" }
   }, SECTIONS.map(sc => /*#__PURE__*/React.createElement("div", {
     key: sc.sec,
@@ -13415,6 +13606,19 @@ function SmerTab({ profile, labs, notify }) {
   const emptyRow = () => ({ date: "", travel: "", kmFrom: "", kmTo: "", totalKm: "", instrument: "", isr: "", dcr: "", meals: "", parking: "" });
   const [rowFocus, setRowFocus] = useState(-1);
   const [smCopied, setSmCopied] = useState(""); // v383: "row|col" of the last Ctrl+C (moving border)
+  const [smSel, setSmSel] = useState(null); // v387: multi-cell selection {r1,c1 (anchor), r2,c2}
+  const [smCopyRange, setSmCopyRange] = useState(null); // v387: copied range {r1..c2, n}
+  const smCols = useIbColors(profile); // v387: saved colours + last-used picker colours
+  // v387: Ctrl+C / Ctrl+V / Delete act on the selected cells even when the focus is on the toolbar or the
+  // page (e.g. right after picking a colour) — only while this sheet is on screen and nothing else is typed in.
+  const smGlobal = React.useRef(null);
+  useEffect(() => {
+    const kd = ev => { if (smGlobal.current) smGlobal.current(ev, "key"); };
+    const cp = ev => { if (smGlobal.current) smGlobal.current(ev, "copy"); };
+    const ps = ev => { if (smGlobal.current) smGlobal.current(ev, "paste"); };
+    window.addEventListener("keydown", kd, true); window.addEventListener("copy", cp, true); window.addEventListener("paste", ps, true);
+    return () => { window.removeEventListener("keydown", kd, true); window.removeEventListener("copy", cp, true); window.removeEventListener("paste", ps, true); };
+  }, []);
   // v384: recent fill / font colours (per user, this browser) — like WPOA
   const smRecentKey = kind => "ibase_smer_recent_" + kind + "_" + String(uid || "anon").replace(/[^A-Za-z0-9_-]/g, "_");
   const smRecentLoad = kind => { try { const v = JSON.parse(localStorage.getItem(smRecentKey(kind)) || "[]"); return Array.isArray(v) ? v.filter(x => typeof x === "string").slice(0, 8) : []; } catch (e) { return []; } };
@@ -13661,16 +13865,17 @@ function SmerTab({ profile, labs, notify }) {
   const [curId, setCurId] = useState("");
   const [f, setF] = useState(blank);
   const smerHist = useHistory(() => f, snap => setF(snap));
-  const smerOnFocusCapture = () => smerHist.record();
+  const smerOnFocusCapture = e => { smerHist.record(); smFocusSel(e); };
   // v383: the copy border goes away with Esc (from anywhere), or once the copied cell is edited /
   // the rows shift (insert, delete, refresh) so it never sits on the wrong cell.
   useEffect(() => {
-    if (!smCopied) return;
-    const h = ev => { if (ev.key === "Escape" || ev.key === "Esc") setSmCopied(""); };
+    if (!smCopied && !smCopyRange) return;
+    const h = ev => { if (ev.key === "Escape" || ev.key === "Esc") { setSmCopied(""); setSmCopyRange(null); } };
     window.addEventListener("keydown", h, true);
     window.addEventListener("keyup", h, true);
     return () => { window.removeEventListener("keydown", h, true); window.removeEventListener("keyup", h, true); };
-  }, [smCopied]);
+  }, [smCopied, smCopyRange]);
+  useEffect(() => { if (smCopyRange && smCopyRange.n !== f.rows.length) setSmCopyRange(null); if (smSel && (Math.max(smSel.r1, smSel.r2) >= f.rows.length)) setSmSel(null); }, [f.rows.length, smCopyRange, smSel]);
   useEffect(() => {
     if (!smCopied) return;
     const ps = smCopied.split("|"), clip = IBASE_CLIP.smer;
@@ -13680,6 +13885,12 @@ function SmerTab({ profile, labs, notify }) {
   const smerOnKeyDown = e => {
     smerHist.onKeyDown(e);
     if (e.defaultPrevented) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && smMulti && smCell(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault(); // v387: clear every selected cell (colours stay)
+      smerHist.record();
+      smSelList().forEach(c2 => setRow(c2[0], c2[1], ""));
+      return;
+    }
     if (smNavKey(e)) return; // v384: arrows / Enter / Shift+Enter move between cells
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
@@ -13688,6 +13899,7 @@ function SmerTab({ profile, labs, notify }) {
     if (!isCell) return;
     const noSel = el.selectionStart === el.selectionEnd;
     const key = (e.key || "").toLowerCase();
+    if (key === "c" && smMulti && smCell(el)) { const tx = smCopySel(); try { navigator.clipboard && navigator.clipboard.writeText(tx); } catch (e2) {} return; }
     if (key === "c" && noSel) { IBASE_CLIP.v = el.value; if (smMark(el)) { try { navigator.clipboard && navigator.clipboard.writeText(IBASE_CLIP.smer.t); } catch (e2) {} } }
   };
   // Auto-fill the Name once, from the signed-in user, when the sheet has no name yet.
@@ -13733,12 +13945,14 @@ function SmerTab({ profile, labs, notify }) {
     const ps = id.split("|"), v0 = (f.rows[+ps[0]] || {})[ps[1]], fm0 = smFmt(+ps[0], ps[1]);
     IBASE_CLIP.smer = { t: String(v0 == null ? "" : v0), bg: fm0.bg || "", fc: fm0.fc || "", al: fm0.al || "", id: id, n: f.rows.length };
     IBASE_CLIP.v = IBASE_CLIP.smer.t;
+    IBASE_CLIP.range = null; setSmCopyRange(null);
     setSmCopied(id);
     return true;
   };
   const smerCopy = e => {
     const el = e.target;
     if (!smCell(el)) return;
+    if (smMulti) { const tx = smCopySel(); try { e.clipboardData.setData("text/plain", tx); e.preventDefault(); } catch (e2) {} return; }
     if (!smFull(el)) { IBASE_CLIP.smer = null; setSmCopied(""); return; }
     if (!smMark(el)) return;
     try { e.clipboardData.setData("text/plain", IBASE_CLIP.smer.t); e.preventDefault(); } catch (e2) {}
@@ -13748,6 +13962,16 @@ function SmerTab({ profile, labs, notify }) {
     if (!id) return;
     let txt = null;
     try { txt = e.clipboardData.getData("text/plain"); } catch (e2) {}
+    setSmCopied(""); setSmCopyRange(null); // v387: pasting ends the moving copy border
+    // v387: a copied BLOCK (iBase range, or several cells from Excel / Google Sheets), or anything
+    // pasted onto a multi-cell selection
+    const rg0 = IBASE_CLIP.range;
+    if ((rg0 && txt !== null && ibSameText(txt, rg0.text)) || ibParseTSV(txt) || smMulti) {
+      const p0 = smPos(id);
+      const st = smMulti ? { r: smSelN.r1, c: smSelN.c1 } : { r: p0.r, c: p0.c };
+      if (smPasteBlock(st.r, st.c, txt)) e.preventDefault();
+      return;
+    }
     const clip = [IBASE_CLIP.smer, IBASE_CLIP.wpoa].find(c => c && txt !== null && txt === c.t);
     if (!clip) return; // something else was copied since → normal text paste
     e.preventDefault();
@@ -13759,10 +13983,11 @@ function SmerTab({ profile, labs, notify }) {
   };
   // ── v384: per-cell formatting (stored on the row as _fmt, so it moves with insert/delete and saves with the sheet)
   const smFmt = (i, ck) => (((f.rows[i] || {})._fmt || {})[ck]) || {};
-  const smTdBg = (i, ck) => { const b = smFmt(i, ck).bg; return b ? { background: b } : {}; };
+  const smTdBg = (i, ck) => { const b = smFmt(i, ck).bg; return { ...(b ? { background: b } : {}), ...(smInCopy(i, ck) ? ibAntVars(smCopyRange, i, SMER_COLS.indexOf(ck)) : {}) }; };
+  const smInCopy = (i, ck) => !!(smCopyRange && ibInRange(smCopyRange, i, SMER_COLS.indexOf(ck)));
   const smAl = (i, ck) => smFmt(i, ck).al || alignOf(ck);
   const smFc = (i, ck) => smFmt(i, ck).fc || "#000";
-  const smTdCls = (i, ck) => [smCopied === i + "|" + ck ? "ib-sm-copied" : "", rowFocus === i && colFocus === ck ? "ib-sm-focus" : ""].filter(Boolean).join(" ") || undefined;
+  const smTdCls = (i, ck) => [smCopied === i + "|" + ck || smInCopy(i, ck) ? "ib-sm-copied" : "", rowFocus === i && colFocus === ck ? "ib-sm-focus" : ""].filter(Boolean).join(" ") || undefined;
   const smCellCss = (i, ck) => { const fm = smFmt(i, ck); return "text-align:" + (fm.al || alignOf(ck)) + (fm.bg ? ";background:" + fm.bg + ";-webkit-print-color-adjust:exact;print-color-adjust:exact" : "") + (fm.fc ? ";color:" + fm.fc : ""); };
   const smFmtMerge = (row, ck, patch) => {
     const cur = { ...(((row && row._fmt) || {})[ck] || {}), ...patch };
@@ -13782,10 +14007,10 @@ function SmerTab({ profile, labs, notify }) {
   };
   const smHasCell = rowFocus >= 0 && rowFocus < f.rows.length && !!colFocus;
   const smApplyFmt = patch => {
-    if (!smHasCell) return;
+    if (!smHasCell && !smMulti) return;
     if (patch.bg) smPushRecent("bg", setSmRecentBg, patch.bg);
     if (patch.fc) smPushRecent("fc", setSmRecentFc, patch.fc);
-    smSetFmt([[rowFocus, colFocus]], patch);
+    smSetFmt(smMulti ? smSelList() : [[rowFocus, colFocus]], patch); // v387: every selected cell
   };
   const smFillColumn = col => {
     if (!smHasCell) return;
@@ -13825,6 +14050,112 @@ function SmerTab({ profile, labs, notify }) {
     if (tr < 0 || tr >= f.rows.length || tc < 0 || tc >= SMER_COLS.length) return true; // edge: stay put
     if (smGo(tr, SMER_COLS[tc])) e.preventDefault();
     return true;
+  };
+// ── v387: MULTI-CELL SELECTION (like Excel) — same as WPOA ─────────────────────
+  const smPos = id => { const ps = String(id || "").split("|"); const r = +ps[0], c = SMER_COLS.indexOf(ps[1]); return isNaN(r) || c < 0 ? null : { r: r, c: c, ck: ps[1] }; };
+  const smSelN = smSel ? ibRangeNorm(smSel) : null;
+  const smMulti = !!(smSelN && (smSelN.r1 !== smSelN.r2 || smSelN.c1 !== smSelN.c2));
+  const smSelList = () => { const out = []; if (!smMulti) return out; for (let r = smSelN.r1; r <= smSelN.r2; r++) for (let c = smSelN.c1; c <= smSelN.c2; c++) if (r < f.rows.length && c < SMER_COLS.length) out.push([r, SMER_COLS[c]]); return out; };
+  const smSelSh = (i, ck) => smMulti ? ibSelShadow(smSelN, i, SMER_COLS.indexOf(ck)) || "none" : "none";
+  const smColOn = ci2 => (rowFocus >= 0 && SMER_COLS.indexOf(colFocus) === ci2) || (smMulti && ci2 >= smSelN.c1 && ci2 <= smSelN.c2);
+  const smRowOn = i => rowFocus === i || (smMulti && i >= smSelN.r1 && i <= smSelN.r2);
+  const smFocusEl = (r, ck) => { try { const el = document.querySelector('[data-smc="' + r + "|" + ck + '"]'); if (el) el.focus(); } catch (e) {} };
+  const smDrag = (r0, c0) => {
+    const move = ev => {
+      if (!(ev.buttons & 1)) { up(); return; }
+      const t = document.elementFromPoint(ev.clientX, ev.clientY);
+      const x = t && t.closest ? t.closest("[data-smc]") : null;
+      if (!x) return;
+      const q = smPos(x.getAttribute("data-smc"));
+      if (!q) return;
+      setSmSel(s0 => s0 && (s0.r2 !== q.r || s0.c2 !== q.c) ? { ...s0, r2: q.r, c2: q.c } : s0);
+      if (q.r !== r0 || q.c !== c0) { try { const a = document.activeElement; if (a && a.setSelectionRange && a.value != null) a.setSelectionRange(a.value.length, a.value.length); } catch (e2) {} }
+    };
+    const up = () => { window.removeEventListener("mousemove", move, true); window.removeEventListener("mouseup", up, true); };
+    window.addEventListener("mousemove", move, true);
+    window.addEventListener("mouseup", up, true);
+  };
+  const smMouseDown = e => {
+    if (e.button !== 0) return;
+    const el = e.target && e.target.closest ? e.target.closest("[data-smc]") : null;
+    if (!el) return;
+    const p = smPos(el.getAttribute("data-smc"));
+    if (!p) return;
+    if (e.shiftKey && smSel) { e.preventDefault(); setSmSel(s0 => ({ ...s0, r2: p.r, c2: p.c })); smDrag(smSel.r1, smSel.c1); return; }
+    setSmSel({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });
+    smDrag(p.r, p.c);
+  };
+  const smSelCol = (e, c) => {
+    e.preventDefault();
+    const n = f.rows.length - 1;
+    if (n < 0) return;
+    if (e.shiftKey && smSel) { setSmSel(s0 => ({ ...s0, r1: 0, r2: n, c2: c })); return; }
+    setSmSel({ r1: 0, c1: c, r2: n, c2: c });
+    smFocusEl(0, SMER_COLS[c]);
+  };
+  const smSelRow = (e, r) => {
+    e.preventDefault();
+    if (r >= f.rows.length) return;
+    if (e.shiftKey && smSel) { setSmSel(s0 => ({ ...s0, r2: r, c1: 0, c2: SMER_COLS.length - 1 })); return; }
+    setSmSel({ r1: r, c1: 0, r2: r, c2: SMER_COLS.length - 1 });
+    smFocusEl(r, SMER_COLS[0]);
+  };
+  // moving into another cell with the keyboard (arrows, Enter, Tab) ends a multi-selection
+  const smFocusSel = e => { const p = smPos(smCell(e.target)); if (!p) return; setSmSel(s0 => s0 && s0.r1 === p.r && s0.c1 === p.c ? s0 : { r1: p.r, c1: p.c, r2: p.r, c2: p.c }); };
+  const smCopySel = () => {
+    const cells = [];
+    for (let r = smSelN.r1; r <= smSelN.r2; r++) {
+      const row = [];
+      for (let c = smSelN.c1; c <= smSelN.c2; c++) { const ck = SMER_COLS[c], v0 = (f.rows[r] || {})[ck], fm0 = smFmt(r, ck); row.push({ t: String(v0 == null ? "" : v0), bg: fm0.bg || "", fc: fm0.fc || "", al: fm0.al || "" }); }
+      cells.push(row);
+    }
+    const text = ibTSV(cells);
+    IBASE_CLIP.range = { text: text, cells: cells };
+    IBASE_CLIP.smer = null; IBASE_CLIP.wpoa = null; IBASE_CLIP.v = text;
+    setSmCopied(""); setSmCopyRange({ ...smSelN, n: f.rows.length });
+    return text;
+  };
+// Paste text / a copied block at row r0, column c0 (one copied cell onto a multi-cell selection fills them all).
+  const smPasteBlock = (r0, c0, txt) => {
+    setSmCopied(""); setSmCopyRange(null); // pasting ends the moving copy border
+    const rg = IBASE_CLIP.range, tsv = ibParseTSV(txt);
+    let block = null;
+    if (rg && txt !== null && ibSameText(txt, rg.text)) block = rg.cells;
+    else if (tsv) block = tsv.map(row => row.map(t => ({ t: t })));
+    else {
+      const one = [IBASE_CLIP.smer, IBASE_CLIP.wpoa].find(c2 => c2 && (txt === null || txt === c2.t));
+      if (one) block = [[{ t: one.t, bg: one.bg || "", fc: one.fc || "", al: one.al || "" }]];
+      else if (txt !== null) block = [[{ t: txt }]];
+    }
+    if (!block || !block.length) return false;
+    smerHist.record(); // the whole paste = one undo step
+    const fm = [], put = (r, c, cl) => {
+      if (r >= f.rows.length || c >= SMER_COLS.length) return;
+      setRow(r, SMER_COLS[c], cl.t == null ? "" : String(cl.t));
+      if (cl.bg !== undefined) fm.push([r, SMER_COLS[c], { bg: cl.bg || "", fc: cl.fc || "", al: cl.al || "" }]);
+    };
+    const fillAll = block.length === 1 && block[0].length === 1 && smMulti;
+    if (fillAll) smSelList().forEach(q => put(q[0], SMER_COLS.indexOf(q[1]), block[0][0]));
+    else block.forEach((row, i) => row.forEach((cl, j) => put(r0 + i, c0 + j, cl)));
+    if (fm.length) setF(x => { const rows = x.rows.slice(); fm.forEach(q => { if (rows[q[0]]) rows[q[0]] = smFmtMerge(rows[q[0]], q[1], q[2]); }); return { ...x, rows: rows }; });
+    if (!fillAll) { const h = block.length, w = Math.max(1, ...block.map(r => r.length)); setSmSel({ r1: r0, c1: c0, r2: Math.min(f.rows.length - 1, r0 + h - 1), c2: Math.min(SMER_COLS.length - 1, c0 + w - 1) }); }
+    return true;
+  };
+  smGlobal.current = (ev, kind) => {
+    const a = document.activeElement;
+    if (a && a.closest && a.closest("[data-smc]")) return; // a sheet cell has its own handlers
+    if (a && (a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable || (a.tagName === "INPUT" && !/^(color|button|checkbox|radio|range|submit|reset|file)$/i.test(a.type || "")))) return;
+    const sh = document.querySelector(".ib-smer-sheet");
+    if (!sh || !sh.offsetParent) return; // this tab isn't on screen
+    if (kind === "copy") { try { if (String(window.getSelection() || "")) return; } catch (e2) {} }
+    if (!smSelN) return;
+    if (kind === "copy") { const tx = smCopySel(); try { ev.clipboardData.setData("text/plain", tx); ev.preventDefault(); } catch (e2) {} return; }
+    if (kind === "paste") { let txt = null; try { txt = ev.clipboardData.getData("text/plain"); } catch (e2) {} if (smPasteBlock(smSelN.r1, smSelN.c1, txt)) ev.preventDefault(); return; }
+    if ((ev.key === "Delete" || ev.key === "Backspace") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      smerHist.record();
+      for (let r = smSelN.r1; r <= smSelN.r2; r++) for (let c = smSelN.c1; c <= smSelN.c2; c++) if (r < f.rows.length) setRow(r, SMER_COLS[c], "");
+    }
   };
   const delRow = i => {
     if (f.rows.length <= 1) { notify("At least one row must remain.", "error"); return; }
@@ -14035,7 +14366,7 @@ function SmerTab({ profile, labs, notify }) {
   const bTd = extra => ({ border: "1px solid #000", padding: 0, height: 21, ...(extra || {}) });
   const yl = { background: "#ffff00", color: "#000" };
   const models = (window.__ibaseCatalog && window.__ibaseCatalog.machines || []).map(x => x.model).filter(Boolean);
-  return /*#__PURE__*/React.createElement("div", { onKeyDownCapture: smerOnKeyDown, onFocusCapture: smerOnFocusCapture, onCopyCapture: smerCopy, onPasteCapture: smerPaste }, /*#__PURE__*/React.createElement("style", null, "td.ib-sm-copied,td.ib-sm-focus{position:relative} td.ib-sm-focus::before{content:\"\";position:absolute;inset:0;border:2px solid #1a73e8;pointer-events:none;z-index:1} td.ib-sm-copied::after{content:\"\";position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(90deg,#1a73e8 50%,transparent 0) repeat-x 0 0/8px 2px,linear-gradient(90deg,#1a73e8 50%,transparent 0) repeat-x 0 100%/8px 2px,linear-gradient(0deg,#1a73e8 50%,transparent 0) repeat-y 0 0/2px 8px,linear-gradient(0deg,#1a73e8 50%,transparent 0) repeat-y 100% 0/2px 8px;animation:ib-sm-ants .45s linear infinite} @keyframes ib-sm-ants{to{background-position:8px 0,-8px 100%,0 -8px,100% 8px}} .ib-smer-sheet input:focus,.ib-smer-sheet input:focus-visible{outline:none !important} body.ib-small .ib-smer-sticky{max-height:46vh;overflow-y:auto} body.ib-small .ib-smer-hint{display:none}"),  /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", { onKeyDownCapture: smerOnKeyDown, onFocusCapture: smerOnFocusCapture, onCopyCapture: smerCopy, onPasteCapture: smerPaste }, /*#__PURE__*/React.createElement("style", null, "td.ib-sm-copied,td.ib-sm-focus{position:relative} td.ib-sm-focus::before{content:\"\";position:absolute;inset:0;border:2px solid #1a73e8;pointer-events:none;z-index:1} td.ib-sm-copied::after{" + IB_ANTS_CSS + "animation:ib-sm-ants .45s linear infinite} .ib-smer-sheet{user-select:none;-webkit-user-select:none} @keyframes ib-sm-ants{to{background-position:8px 0,-8px 100%,0 -8px,100% 8px}} .ib-smer-sheet input:focus,.ib-smer-sheet input:focus-visible{outline:none !important} body.ib-small .ib-smer-sticky{max-height:46vh;overflow-y:auto} body.ib-small .ib-smer-hint{display:none}"),  /*#__PURE__*/React.createElement("div", {
     className: "ib-smer-sticky",
     style: { position: "sticky", top: smStickTop, zIndex: 40, background: "var(--c-bg)", padding: "8px 0 4px", marginBottom: 10, boxShadow: "0 6px 14px rgba(0,0,0,.35)" }
   }, /*#__PURE__*/React.createElement("div", {
@@ -14115,26 +14446,29 @@ function SmerTab({ profile, labs, notify }) {
   }, "Private to YOUR account — nobody else's SMERs are touched, and every save keeps its own named copy. Totals compute automatically, like Excel.")), /*#__PURE__*/React.createElement("div", {
     style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11.5 }
   }, /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text4)" } }, "Selected cell:"), /*#__PURE__*/React.createElement("label", { style: { display: "inline-flex", alignItems: "center", gap: 4, color: "var(--c-text3)" } }, "🎨 Fill", /*#__PURE__*/React.createElement("input", {
-    type: "color", title: "Cell background color", disabled: !smHasCell,
-    onChange: e => smApplyFmt({ bg: e.target.value }),
+    type: "color", title: "Cell background color", disabled: !smHasCell && !smMulti,
+    value: smCols.last.bg,
+    onChange: e => { smCols.setLastColor("bg", e.target.value); smApplyFmt({ bg: e.target.value }); },
     style: { width: 30, height: 22, border: "1px solid var(--c-border)", background: "none", cursor: smHasCell ? "pointer" : "not-allowed", padding: 0 }
   })), /*#__PURE__*/React.createElement("label", { title: "Fill the whole column (every row) with a color", style: { display: "inline-flex", alignItems: "center", gap: 4, color: "var(--c-text3)" } }, "🖍 Fill column", /*#__PURE__*/React.createElement("input", {
     type: "color", title: "Highlight the entire column with this color", disabled: !smHasCell,
-    onChange: e => smFillColumn(e.target.value),
+    value: smCols.last.bg,
+    onChange: e => { smCols.setLastColor("bg", e.target.value); smFillColumn(e.target.value); },
     style: { width: 30, height: 22, border: "1px solid var(--c-border)", background: "none", cursor: smHasCell ? "pointer" : "not-allowed", padding: 0 }
   })), smRecentBg.length > 0 && /*#__PURE__*/React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 4 } }, /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, "Recent:"), smRecentBg.map((col, i) => /*#__PURE__*/React.createElement("button", {
     key: "sb" + i, title: "Reuse " + col + " (click = fill cell \u00b7 shift-click = fill column)",
     onClick: e => { if (e.shiftKey) smFillColumn(col); else smApplyFmt({ bg: col }); },
     style: { width: 18, height: 18, borderRadius: 3, border: "1px solid var(--c-border)", background: col, cursor: "pointer", padding: 0 }
   }))), /*#__PURE__*/React.createElement("label", { style: { display: "inline-flex", alignItems: "center", gap: 4, color: "var(--c-text3)" } }, "🅰 Font", /*#__PURE__*/React.createElement("input", {
-    type: "color", title: "Font color", disabled: !smHasCell,
-    onChange: e => smApplyFmt({ fc: e.target.value }),
+    type: "color", title: "Font color", disabled: !smHasCell && !smMulti,
+    value: smCols.last.fc,
+    onChange: e => { smCols.setLastColor("fc", e.target.value); smApplyFmt({ fc: e.target.value }); },
     style: { width: 30, height: 22, border: "1px solid var(--c-border)", background: "none", cursor: smHasCell ? "pointer" : "not-allowed", padding: 0 }
   })), smRecentFc.length > 0 && /*#__PURE__*/React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 4 } }, /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, "Recent:"), smRecentFc.map((col, i) => /*#__PURE__*/React.createElement("button", {
     key: "sf" + i, title: "Reuse font colour " + col,
     onClick: () => smApplyFmt({ fc: col }),
     style: { width: 18, height: 18, borderRadius: 3, border: "1px solid var(--c-border)", background: "#fff", color: col, cursor: "pointer", padding: 0, fontWeight: 900, fontSize: 12, lineHeight: "16px", fontFamily: "Arial, Helvetica, sans-serif" }
-  }, "A"))), [["left", "\u2bc7 Left", "Align this cell left"], ["center", "\u2261 Center", "Center this cell"], ["right", "\u2bc8 Right", "Align this cell right"]].map(a => /*#__PURE__*/React.createElement("button", {
+  }, "A"))), /*#__PURE__*/React.createElement(IbSavedColors, { cols: smCols, onBg: col => { smCols.setLastColor("bg", col); smApplyFmt({ bg: col }); }, onFc: col => { smCols.setLastColor("fc", col); smApplyFmt({ fc: col }); }, onCol: col => { smCols.setLastColor("bg", col); smFillColumn(col); } }), [["left", "\u2bc7 Left", "Align this cell left"], ["center", "\u2261 Center", "Center this cell"], ["right", "\u2bc8 Right", "Align this cell right"]].map(a => /*#__PURE__*/React.createElement("button", {
     key: "sa" + a[0], title: a[2], disabled: !smHasCell,
     onClick: () => smApplyFmt({ al: a[0] }),
     style: { ...btnSt(smHasCell && smFmt(rowFocus, colFocus).al === a[0] ? "var(--c-key)" : "var(--c-border)", smHasCell && smFmt(rowFocus, colFocus).al === a[0] ? "var(--c-bg)" : "var(--c-text2)"), padding: "3px 9px", fontSize: 11, opacity: smHasCell ? 1 : 0.5 }
@@ -14142,7 +14476,7 @@ function SmerTab({ profile, labs, notify }) {
     title: "Clear this cell's colors and its own alignment", disabled: !smHasCell,
     style: { ...btnSt("var(--c-border)", "var(--c-text2)"), opacity: smHasCell ? 1 : 0.5 },
     onClick: () => smApplyFmt({ bg: "", fc: "", al: "" })
-  }, "\u232b Clear color"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, smHasCell ? "editing row " + (rowFocus + 1) + " \u00b7 " + String.fromCharCode(65 + SMER_COLS.indexOf(colFocus)) + " " + (SM_COL_NAME[colFocus] || colFocus) : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "\u00b7 Ctrl+C / Ctrl+V copy with colors \u00b7 Esc cancels \u00b7 arrows / Enter move \u00b7 Ctrl+Z undo \u00b7 Ctrl+Y redo"))), profile && profile.isAdmin ? /*#__PURE__*/React.createElement("div", {
+  }, "\u232b Clear color"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, smMulti ? smSelList().length + " cells selected \u2014 colours, alignment, Clear and Delete apply to all \u00b7 Ctrl+C copies the block" : smHasCell ? "editing row " + (rowFocus + 1) + " \u00b7 " + String.fromCharCode(65 + SMER_COLS.indexOf(colFocus)) + " " + (SM_COL_NAME[colFocus] || colFocus) : "click a cell first"), /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", marginLeft: 8 } }, "\u00b7 Ctrl+C / Ctrl+V copy with colors \u00b7 Esc cancels \u00b7 arrows / Enter move \u00b7 Ctrl+Z undo \u00b7 Ctrl+Y redo"))), profile && profile.isAdmin ? /*#__PURE__*/React.createElement("div", {
     style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8, fontSize: 11.5, color: "var(--c-text3)" }
   }, /*#__PURE__*/React.createElement("span", { style: { fontWeight: 700 } }, "🖼 Sheet logo (admin):"), /*#__PURE__*/React.createElement("input", {
     type: "file",
@@ -14203,6 +14537,7 @@ function SmerTab({ profile, labs, notify }) {
     return null;
   })(), /*#__PURE__*/React.createElement("table", {
     className: "ib-smer-sheet",
+    onMouseDown: smMouseDown,
     style: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed", minWidth: 1050 }
   }, /*#__PURE__*/React.createElement("colgroup", null, /*#__PURE__*/React.createElement("col", {
     key: "rownum",
@@ -14216,12 +14551,15 @@ function SmerTab({ profile, labs, notify }) {
   }, "#"), SMER_COLS.map((ck2, ci2) => /*#__PURE__*/React.createElement("th", {
     key: "L" + ck2,
     title: "Column " + String.fromCharCode(65 + ci2) + " in formulas \u2014 e.g. =SUM(" + String.fromCharCode(65 + ci2) + "2:" + String.fromCharCode(65 + ci2) + "9)",
-    style: bTd(smHdr(rowFocus >= 0 && SMER_COLS.indexOf(colFocus) === ci2, { fontSize: 9, color: "var(--c-text5)", padding: "1px 2px", textAlign: "center", fontWeight: 700 }))
+    onMouseDown: e => smSelCol(e, ci2),
+    style: bTd(smHdr(smColOn(ci2), { fontSize: 9, color: "var(--c-text5)", padding: "1px 2px", textAlign: "center", fontWeight: 700, cursor: "pointer" }))
   }, String.fromCharCode(65 + ci2)))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ fontSize: 9, color: "var(--c-text5)" }) }, ""), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ fontSize: 11, position: "relative" }) }, "Date", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 0), onDoubleClick: () => resetCol(0), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ fontSize: 11, position: "relative" }) }, "Travel Details (From/To)", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 1), onDoubleClick: () => resetCol(1), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { colSpan: 2, style: bTd({ ...yl, fontSize: 11 }) }, "Daily KM Reading/FARE"), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ ...yl, fontSize: 11, position: "relative" }) }, "Total KM/FARE", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 4), onDoubleClick: () => resetCol(4), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ fontSize: 11, position: "relative" }) }, "Instrument", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 5), onDoubleClick: () => resetCol(5), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ fontSize: 11, position: "relative" }) }, "ISR", /*#__PURE__*/React.createElement("br", null), "Number", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 6), onDoubleClick: () => resetCol(6), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ fontSize: 11, position: "relative" }) }, "DCR (TIME & OUT)", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 7), onDoubleClick: () => resetCol(7), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ ...yl, fontSize: 11, position: "relative" }) }, "Meals", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 8), onDoubleClick: () => resetCol(8), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { rowSpan: 2, style: bTd({ ...yl, fontSize: 11, position: "relative" }) }, "Parking/", /*#__PURE__*/React.createElement("br", null), "Toll/Load", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 9), onDoubleClick: () => resetCol(9), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } }))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", { style: bTd({ ...yl, fontSize: 11, position: "relative" }) }, "From", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 2), onDoubleClick: () => resetCol(2), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })), /*#__PURE__*/React.createElement("th", { style: bTd({ ...yl, fontSize: 11, position: "relative" }) }, "To", /*#__PURE__*/React.createElement("span", { onMouseDown: e2 => startColDrag(e2, 3), onDoubleClick: () => resetCol(3), title: "Drag to resize this column \u00b7 double-click to reset \u2014 your view only", style: { position: "absolute", top: 0, right: -4, width: 8, height: "100%", cursor: "col-resize", zIndex: 2 } })))), /*#__PURE__*/React.createElement("tbody", null, f.rows.map((r, i) => /*#__PURE__*/React.createElement("tr", {
     key: i
   }, /*#__PURE__*/React.createElement("td", {
-    style: bTd(smHdr(rowFocus === i, { textAlign: "center", fontSize: 9.5, color: "var(--c-text5)", fontFamily: "monospace", padding: 0 }))
-  }, i + 1), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "date"), style: { ...bTd(smTdBg(i, "date")), position: "relative" } }, /*#__PURE__*/React.createElement("input", { style: paperIn({ paddingRight: 12, textAlign: smAl(i, "date"), color: smFc(i, "date") }), value: rowFocus === i && colFocus === "date" ? r.date : smerShow(i, "date"), "data-smc": i + "|date", onFocus: () => { setRowFocus(i); setColFocus("date"); }, onChange: e => setRow(i, "date", e.target.value), placeholder: "" }), /*#__PURE__*/React.createElement("button", { title: "Delete this row", onClick: () => delRow(i), style: { position: "absolute", top: 0, right: 0, background: "none", border: "none", cursor: "pointer", fontSize: 9, color: "#a00", lineHeight: "14px", padding: "0 2px" } }, "✕")), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "travel"), style: bTd(smTdBg(i, "travel")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "travel"), color: smFc(i, "travel") }), value: rowFocus === i && colFocus === "travel" ? r.travel : smerShow(i, "travel"), "data-smc": i + "|travel", onFocus: () => { setRowFocus(i); setColFocus("travel"); }, onChange: e => setRow(i, "travel", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "kmFrom"), style: bTd(smTdBg(i, "kmFrom")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "kmFrom"), color: smFc(i, "kmFrom") }), value: rowFocus === i && colFocus === "kmFrom" ? r.kmFrom : smerShow(i, "kmFrom"), "data-smc": i + "|kmFrom", onFocus: () => { setRowFocus(i); setColFocus("kmFrom"); }, onChange: e => setRow(i, "kmFrom", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "kmTo"), style: bTd(smTdBg(i, "kmTo")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "kmTo"), color: smFc(i, "kmTo") }), value: rowFocus === i && colFocus === "kmTo" ? r.kmTo : smerShow(i, "kmTo"), "data-smc": i + "|kmTo", onFocus: () => { setRowFocus(i); setColFocus("kmTo"); }, onChange: e => setRow(i, "kmTo", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "totalKm"), style: bTd(smTdBg(i, "totalKm")) }, /*#__PURE__*/React.createElement("input", { title: "Auto-computes To − From when both are numbers; you can also type a fare directly", style: paperIn({ textAlign: smAl(i, "totalKm"), color: smFc(i, "totalKm") }), value: rowFocus === i && colFocus === "totalKm" ? r.totalKm : smerShow(i, "totalKm"), "data-smc": i + "|totalKm", onFocus: () => { setRowFocus(i); setColFocus("totalKm"); }, onChange: e => setRow(i, "totalKm", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "instrument"), style: bTd(smTdBg(i, "instrument")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "instrument"), color: smFc(i, "instrument") }), list: "smer-models", value: rowFocus === i && colFocus === "instrument" ? r.instrument : smerShow(i, "instrument"), "data-smc": i + "|instrument", onFocus: () => { setRowFocus(i); setColFocus("instrument"); }, onChange: e => setRow(i, "instrument", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "isr"), style: bTd(smTdBg(i, "isr")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "isr"), color: smFc(i, "isr") }), value: rowFocus === i && colFocus === "isr" ? r.isr : smerShow(i, "isr"), "data-smc": i + "|isr", onFocus: () => { setRowFocus(i); setColFocus("isr"); }, onChange: e => setRow(i, "isr", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "dcr"), style: bTd(smTdBg(i, "dcr")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "dcr"), color: smFc(i, "dcr") }), value: rowFocus === i && colFocus === "dcr" ? r.dcr : smerShow(i, "dcr"), "data-smc": i + "|dcr", onFocus: () => { setRowFocus(i); setColFocus("dcr"); }, onChange: e => setRow(i, "dcr", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "meals"), style: bTd(smTdBg(i, "meals")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "meals"), color: smFc(i, "meals") }), value: rowFocus === i && colFocus === "meals" ? r.meals : smerShow(i, "meals"), "data-smc": i + "|meals", onFocus: () => { setRowFocus(i); setColFocus("meals"); }, onChange: e => setRow(i, "meals", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "parking"), style: bTd(smTdBg(i, "parking")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "parking"), color: smFc(i, "parking") }), value: rowFocus === i && colFocus === "parking" ? r.parking : smerShow(i, "parking"), "data-smc": i + "|parking", onFocus: () => { setRowFocus(i); setColFocus("parking"); }, onChange: e => setRow(i, "parking", e.target.value) })))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd({ textAlign: "center", fontWeight: 800, fontSize: 11.5 }) }, "TOTAL:"), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }, totCellInput("km", "totKmS", tKm, effKm)), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }, totCellInput("meals", "totMealsS", tMeals, effMeals)), /*#__PURE__*/React.createElement("td", { style: bTd() }, totCellInput("park", "totParkS", tPark, effPark))))), /*#__PURE__*/React.createElement("datalist", { id: "smer-models" }, models.map((m2, i2) => /*#__PURE__*/React.createElement("option", { key: m2 + i2, value: m2 }))), /*#__PURE__*/React.createElement("div", {
+    title: "Row " + (i + 1) + " \u2014 click to select the row (shift-click to extend)",
+    onMouseDown: e => smSelRow(e, i),
+    style: bTd(smHdr(smRowOn(i), { textAlign: "center", fontSize: 9.5, color: "var(--c-text5)", fontFamily: "monospace", padding: 0, cursor: "pointer" }))
+  }, i + 1), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "date"), style: { ...bTd(smTdBg(i, "date")), position: "relative" } }, /*#__PURE__*/React.createElement("input", { style: paperIn({ paddingRight: 12, textAlign: smAl(i, "date"), color: smFc(i, "date"), boxShadow: smSelSh(i, "date") }), value: rowFocus === i && colFocus === "date" ? r.date : smerShow(i, "date"), "data-smc": i + "|date", onFocus: () => { setRowFocus(i); setColFocus("date"); }, onChange: e => setRow(i, "date", e.target.value), placeholder: "" }), /*#__PURE__*/React.createElement("button", { title: "Delete this row", onClick: () => delRow(i), style: { position: "absolute", top: 0, right: 0, background: "none", border: "none", cursor: "pointer", fontSize: 9, color: "#a00", lineHeight: "14px", padding: "0 2px" } }, "✕")), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "travel"), style: bTd(smTdBg(i, "travel")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "travel"), color: smFc(i, "travel"), boxShadow: smSelSh(i, "travel") }), value: rowFocus === i && colFocus === "travel" ? r.travel : smerShow(i, "travel"), "data-smc": i + "|travel", onFocus: () => { setRowFocus(i); setColFocus("travel"); }, onChange: e => setRow(i, "travel", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "kmFrom"), style: bTd(smTdBg(i, "kmFrom")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "kmFrom"), color: smFc(i, "kmFrom"), boxShadow: smSelSh(i, "kmFrom") }), value: rowFocus === i && colFocus === "kmFrom" ? r.kmFrom : smerShow(i, "kmFrom"), "data-smc": i + "|kmFrom", onFocus: () => { setRowFocus(i); setColFocus("kmFrom"); }, onChange: e => setRow(i, "kmFrom", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "kmTo"), style: bTd(smTdBg(i, "kmTo")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "kmTo"), color: smFc(i, "kmTo"), boxShadow: smSelSh(i, "kmTo") }), value: rowFocus === i && colFocus === "kmTo" ? r.kmTo : smerShow(i, "kmTo"), "data-smc": i + "|kmTo", onFocus: () => { setRowFocus(i); setColFocus("kmTo"); }, onChange: e => setRow(i, "kmTo", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "totalKm"), style: bTd(smTdBg(i, "totalKm")) }, /*#__PURE__*/React.createElement("input", { title: "Auto-computes To − From when both are numbers; you can also type a fare directly", style: paperIn({ textAlign: smAl(i, "totalKm"), color: smFc(i, "totalKm"), boxShadow: smSelSh(i, "totalKm") }), value: rowFocus === i && colFocus === "totalKm" ? r.totalKm : smerShow(i, "totalKm"), "data-smc": i + "|totalKm", onFocus: () => { setRowFocus(i); setColFocus("totalKm"); }, onChange: e => setRow(i, "totalKm", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "instrument"), style: bTd(smTdBg(i, "instrument")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "instrument"), color: smFc(i, "instrument"), boxShadow: smSelSh(i, "instrument") }), list: "smer-models", value: rowFocus === i && colFocus === "instrument" ? r.instrument : smerShow(i, "instrument"), "data-smc": i + "|instrument", onFocus: () => { setRowFocus(i); setColFocus("instrument"); }, onChange: e => setRow(i, "instrument", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "isr"), style: bTd(smTdBg(i, "isr")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "isr"), color: smFc(i, "isr"), boxShadow: smSelSh(i, "isr") }), value: rowFocus === i && colFocus === "isr" ? r.isr : smerShow(i, "isr"), "data-smc": i + "|isr", onFocus: () => { setRowFocus(i); setColFocus("isr"); }, onChange: e => setRow(i, "isr", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "dcr"), style: bTd(smTdBg(i, "dcr")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "dcr"), color: smFc(i, "dcr"), boxShadow: smSelSh(i, "dcr") }), value: rowFocus === i && colFocus === "dcr" ? r.dcr : smerShow(i, "dcr"), "data-smc": i + "|dcr", onFocus: () => { setRowFocus(i); setColFocus("dcr"); }, onChange: e => setRow(i, "dcr", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "meals"), style: bTd(smTdBg(i, "meals")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "meals"), color: smFc(i, "meals"), boxShadow: smSelSh(i, "meals") }), value: rowFocus === i && colFocus === "meals" ? r.meals : smerShow(i, "meals"), "data-smc": i + "|meals", onFocus: () => { setRowFocus(i); setColFocus("meals"); }, onChange: e => setRow(i, "meals", e.target.value) })), /*#__PURE__*/React.createElement("td", { className: smTdCls(i, "parking"), style: bTd(smTdBg(i, "parking")) }, /*#__PURE__*/React.createElement("input", { style: paperIn({ textAlign: smAl(i, "parking"), color: smFc(i, "parking"), boxShadow: smSelSh(i, "parking") }), value: rowFocus === i && colFocus === "parking" ? r.parking : smerShow(i, "parking"), "data-smc": i + "|parking", onFocus: () => { setRowFocus(i); setColFocus("parking"); }, onChange: e => setRow(i, "parking", e.target.value) })))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd({ textAlign: "center", fontWeight: 800, fontSize: 11.5 }) }, "TOTAL:"), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }, totCellInput("km", "totKmS", tKm, effKm)), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }), /*#__PURE__*/React.createElement("td", { style: bTd() }, totCellInput("meals", "totMealsS", tMeals, effMeals)), /*#__PURE__*/React.createElement("td", { style: bTd() }, totCellInput("park", "totParkS", tPark, effPark))))), /*#__PURE__*/React.createElement("datalist", { id: "smer-models" }, models.map((m2, i2) => /*#__PURE__*/React.createElement("option", { key: m2 + i2, value: m2 }))), /*#__PURE__*/React.createElement("div", {
     style: { display: "flex", justifyContent: "space-between", marginTop: 14, flexWrap: "wrap", gap: 20 }
   }, /*#__PURE__*/React.createElement("div", {
     style: { fontSize: 12, width: 300 }
@@ -20069,6 +20407,132 @@ function ibWobbleContent(pane) {
 // big numbers count up; cards without charts get a light ripple through their contents.
 // Transform / opacity only (layout never moves); the hover highlight stays as it is.
 // Off when Animations → Tab content = None, or the device asks for reduced motion.
+// ═══ v387: shared sheet helpers (WPOA + SMER) ═══════════════════════════════
+// Multi-cell selection (drag / shift-click / header click), range copy-paste, saved colours.
+const IB_SEL_TINT = "rgba(26,115,232,.13)";
+function ibRangeNorm(s0) { return s0 ? { r1: Math.min(s0.r1, s0.r2), r2: Math.max(s0.r1, s0.r2), c1: Math.min(s0.c1, s0.c2), c2: Math.max(s0.c1, s0.c2) } : null; }
+function ibInRange(n, r, c) { return !!n && r >= n.r1 && r <= n.r2 && c >= n.c1 && c <= n.c2; }
+// selected cells: light blue tint + a blue edge around the whole range (inset shadows — no layout change)
+function ibSelShadow(n, r, c) {
+  if (!n || !ibInRange(n, r, c)) return "";
+  const p = ["inset 0 0 0 999px " + IB_SEL_TINT];
+  if (r === n.r1) p.push("inset 0 2px 0 #1a73e8");
+  if (r === n.r2) p.push("inset 0 -2px 0 #1a73e8");
+  if (c === n.c1) p.push("inset 2px 0 0 #1a73e8");
+  if (c === n.c2) p.push("inset -2px 0 0 #1a73e8");
+  return p.join(", ");
+}
+// copied range: the moving border runs only around the outside of the range
+function ibAntVars(n, r, c) { return n && ibInRange(n, r, c) ? { "--at": r === n.r1 ? 1 : 0, "--ab": r === n.r2 ? 1 : 0, "--al": c === n.c1 ? 1 : 0, "--ar": c === n.c2 ? 1 : 0 } : {}; }
+const IB_ANTS_CSS = "content:'';position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(90deg,#1a73e8 50%,transparent 0) repeat-x 0 0/8px calc(2px*var(--at,1)),linear-gradient(90deg,#1a73e8 50%,transparent 0) repeat-x 0 100%/8px calc(2px*var(--ab,1)),linear-gradient(0deg,#1a73e8 50%,transparent 0) repeat-y 0 0/calc(2px*var(--al,1)) 8px,linear-gradient(0deg,#1a73e8 50%,transparent 0) repeat-y 100% 0/calc(2px*var(--ar,1)) 8px;";
+// Multi-cell text from Excel / Google Sheets / iBase (tab between columns, new line between rows)
+function ibParseTSV(txt) {
+  if (typeof txt !== "string") return null;
+  let t = txt.replace(/\r\n?/g, "\n");
+  if (t.endsWith("\n")) t = t.slice(0, -1);
+  if (t.indexOf("\t") < 0 && t.indexOf("\n") < 0) return null;
+  return t.split("\n").map(l => l.split("\t"));
+}
+function ibTSV(cells) { return cells.map(row => row.map(c => String(c && c.t != null ? c.t : "").replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n"); }
+function ibSameText(a, b) { const n = x => String(x == null ? "" : x).replace(/\r\n?/g, "\n").replace(/\n$/, ""); return n(a) === n(b); }
+// Saved colours: kept per user in this browser AND on the user's profile (follows them to other devices).
+function ibColorKey(kind) { const u = typeof auth !== "undefined" && auth.currentUser && auth.currentUser.uid; return "ibase_" + kind + "_colors_" + String(u || "anon").replace(/[^A-Za-z0-9_-]/g, "_"); }
+function ibCleanCols(o) {
+  const ok = x => typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x);
+  return { bg: (Array.isArray(o && o.bg) ? o.bg : []).filter(ok).slice(0, 16), fc: (Array.isArray(o && o.fc) ? o.fc : []).filter(ok).slice(0, 16), ts: Number(o && o.ts) || 0 };
+}
+function ibSavedColorsGet(profile) {
+  let loc = { bg: [], fc: [], ts: 0 };
+  try { loc = ibCleanCols(JSON.parse(localStorage.getItem(ibColorKey("saved")) || "{}")); } catch (e) {}
+  const p = profile && profile.savedColors ? ibCleanCols(profile.savedColors) : null;
+  return p && p.ts >= loc.ts ? p : loc;
+}
+function ibSavedColorsSet(next) {
+  try { localStorage.setItem(ibColorKey("saved"), JSON.stringify(next)); } catch (e) {}
+  const u = auth.currentUser && auth.currentUser.uid;
+  if (u) db.collection("users").doc(u).set({ savedColors: next }, { merge: true }).catch(() => {});
+  try { window.dispatchEvent(new CustomEvent("ib-saved-colors", { detail: next })); } catch (e) {}
+}
+function ibLastColorsGet() {
+  let v = {};
+  try { v = JSON.parse(localStorage.getItem(ibColorKey("last")) || "{}") || {}; } catch (e) {}
+  const ok = x => typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x);
+  return { bg: ok(v.bg) ? v.bg : "#ffff00", fc: ok(v.fc) ? v.fc : "#c00000" };
+}
+function ibLastColorsSet(v) {
+  try { localStorage.setItem(ibColorKey("last"), JSON.stringify(v)); } catch (e) {}
+  try { window.dispatchEvent(new CustomEvent("ib-last-colors", { detail: v })); } catch (e) {}
+}
+// The colour pickers keep the colour you last used (they no longer jump back to black) and the
+// saved palette is shared by WPOA and SMER.
+function useIbColors(profile) {
+  const [saved, setSaved] = useState(() => ibSavedColorsGet(profile));
+  const [last, setLast] = useState(() => ibLastColorsGet());
+  const pts = profile && profile.savedColors && Number(profile.savedColors.ts) || 0;
+  useEffect(() => { setSaved(ibSavedColorsGet(profile)); }, [pts]);
+  useEffect(() => {
+    const h1 = e => { if (e && e.detail) setSaved(ibCleanCols(e.detail)); };
+    const h2 = e => { if (e && e.detail) setLast(e.detail); };
+    window.addEventListener("ib-saved-colors", h1);
+    window.addEventListener("ib-last-colors", h2);
+    return () => { window.removeEventListener("ib-saved-colors", h1); window.removeEventListener("ib-last-colors", h2); };
+  }, []);
+  const setLastColor = (kind, col) => { if (!/^#[0-9a-f]{6}$/i.test(String(col || ""))) return; const nx = { ...last, [kind]: col }; setLast(nx); ibLastColorsSet(nx); };
+  const saveColor = (kind, col) => {
+    if (!/^#[0-9a-f]{6}$/i.test(String(col || ""))) return;
+    const c0 = col.toLowerCase();
+    const nx = { bg: saved.bg.slice(), fc: saved.fc.slice(), ts: Date.now() };
+    nx[kind] = [c0].concat(nx[kind].filter(x => x.toLowerCase() !== c0)).slice(0, 16);
+    setSaved(nx); ibSavedColorsSet(nx);
+  };
+  const removeColor = (kind, col) => {
+    const nx = { bg: saved.bg.slice(), fc: saved.fc.slice(), ts: Date.now() };
+    nx[kind] = nx[kind].filter(x => x.toLowerCase() !== String(col).toLowerCase());
+    setSaved(nx); ibSavedColorsSet(nx);
+  };
+  return { saved: saved, last: last, setLastColor: setLastColor, saveColor: saveColor, removeColor: removeColor };
+}
+function IbSavedColors({ cols, onBg, onFc, onCol }) {
+  const sw = { width: 18, height: 18, borderRadius: 3, border: "1px solid var(--c-border)", cursor: "pointer", padding: 0 };
+  const sv = cols.saved || { bg: [], fc: [] };
+  const sb = { ...btnSt("var(--c-border)", "var(--c-text2)"), padding: "2px 8px", fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 };
+  return /*#__PURE__*/React.createElement("span", { className: "ib-saved-colors", style: { display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" } }, /*#__PURE__*/React.createElement("span", { title: "Your saved colours — kept on your account until you remove them", style: { color: "var(--c-text5)" } }, "⭐ Saved:"), sv.bg.map(col => /*#__PURE__*/React.createElement("button", {
+    key: "sb" + col, "data-saved-bg": col,
+    title: "Saved fill " + col + " — click = fill" + (onCol ? " · shift-click = fill column" : "") + " · right-click = remove",
+    onClick: e => { if (e.shiftKey && onCol) onCol(col); else onBg(col); },
+    onContextMenu: e => { e.preventDefault(); cols.removeColor("bg", col); },
+    style: { ...sw, background: col }
+  })), sv.fc.map(col => /*#__PURE__*/React.createElement("button", {
+    key: "sf" + col, "data-saved-fc": col,
+    title: "Saved font colour " + col + " — click = apply · right-click = remove",
+    onClick: () => onFc(col),
+    onContextMenu: e => { e.preventDefault(); cols.removeColor("fc", col); },
+    style: { ...sw, background: "#fff", color: col, fontWeight: 900, fontSize: 12, lineHeight: "16px", fontFamily: "Arial, Helvetica, sans-serif" }
+  }, "A")), !sv.bg.length && !sv.fc.length ? /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)", fontStyle: "italic" } }, "none yet") : null, /*#__PURE__*/React.createElement("button", {
+    title: "Save the current fill colour (" + cols.last.bg + ") so you can reuse it any time",
+    onClick: () => cols.saveColor("bg", cols.last.bg), style: sb
+  }, /*#__PURE__*/React.createElement("span", { style: { width: 10, height: 10, borderRadius: 2, background: cols.last.bg, border: "1px solid var(--c-border)", display: "inline-block" } }), "＋ Save fill"), /*#__PURE__*/React.createElement("button", {
+    title: "Save the current font colour (" + cols.last.fc + ") so you can reuse it any time",
+    onClick: () => cols.saveColor("fc", cols.last.fc), style: sb
+  }, /*#__PURE__*/React.createElement("span", { style: { color: cols.last.fc, fontWeight: 900, background: "#fff", borderRadius: 2, padding: "0 2px" } }, "A"), "＋ Save font"));
+}
+// ═══ v387: inactivity sign-out ═══════════════════════════════════════════════
+const IB_IDLE_MIN = 30; // minutes without activity (any iBase tab in this browser) before sign-out
+function ibSignOut(reason) {
+  try { sessionStorage.setItem("ibase_signout_reason", JSON.stringify({ r: reason || "manual", t: Date.now() })); } catch (e) {}
+  try { window.dispatchEvent(new CustomEvent("ib-signout-reason")); } catch (e) {}
+  return auth.signOut();
+}
+function ibSignOutReason() {
+  try { const v = JSON.parse(sessionStorage.getItem("ibase_signout_reason") || "null"); return v && v.r && Date.now() - (Number(v.t) || 0) < 12 * 3600000 ? v : null; } catch (e) { return null; }
+}
+function IbIdleWarning({ until, onStay }) {
+  const [, setT] = useState(0);
+  useEffect(() => { const iv = setInterval(() => setT(x => x + 1), 500); return () => clearInterval(iv); }, []);
+  const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  const box = /*#__PURE__*/React.createElement("div", { className: "ib-idle-warning", role: "alertdialog", "aria-live": "assertive", style: { position: "fixed", inset: 0, zIndex: 100000, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, /*#__PURE__*/React.createElement("div", { style: { ...cardSt, maxWidth: 420, width: "100%", marginBottom: 0, textAlign: "center", boxShadow: "0 20px 60px rgba(0,0,0,.45)" } }, /*#__PURE__*/React.createElement("div", { style: { fontSize: 34 } }, "⏳"), /*#__PURE__*/React.createElement("div", { style: { fontSize: 17, fontWeight: 900, margin: "4px 0 6px" } }, "Are you still there?"), /*#__PURE__*/React.createElement("div", { style: { fontSize: 13, color: "var(--c-text3)", lineHeight: 1.5 } }, "For your security, iBase will sign you out in ", /*#__PURE__*/React.createElement("b", { className: "ib-idle-left", style: { color: "#f87171", fontSize: 15 } }, left + "s"), " because there has been no activity for " + IB_IDLE_MIN + " minutes. Save anything you are working on (e.g. 💾 Save in SMER)."), /*#__PURE__*/React.createElement("div", { style: { display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" } }, /*#__PURE__*/React.createElement("button", { onClick: onStay, style: { ...btnSt("var(--c-key)", "var(--c-bg)"), padding: "8px 18px", fontWeight: 800 } }, "✔ Stay signed in"), /*#__PURE__*/React.createElement("button", { onClick: () => ibSignOut("manual"), style: { ...btnSt("var(--c-border)", "var(--c-text2)"), padding: "8px 18px" } }, "🚪 Sign out now"))));
+  return ReactDOM.createPortal(box, document.body);
+}
 function ibHoverAnimate(card) {
   try {
     if (!card || !card.animate || card.__ibHovBusy) return 0;
@@ -23130,25 +23594,38 @@ function App() {
       merge: true
     }).then(() => notify("👑 Owner profile self-repaired (email + administrator restored).", "ok")).catch(() => {});
   }, [user, profile && profile.email, profile && profile.isAdmin]);
-  // Security: automatic sign-out after 30 minutes of inactivity.
+  // Security: automatic sign-out after IB_IDLE_MIN (30) minutes of inactivity.
+  // v387: activity in ANY iBase tab of this browser counts (shared timestamp); a 60-second
+  // "Are you still there?" warning comes first; the login screen then says why you were signed out.
+  const [idleUntil, setIdleUntil] = useState(0);
+  const idleKick = React.useRef(null);
   useEffect(() => {
-    if (!user) return;
-    let timer;
-    const arm = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        notify("Signed out after 30 minutes of inactivity.", "info");
-        auth.signOut();
-      }, 30 * 60 * 1000);
-    };
-    const evs = ["mousemove", "keydown", "click", "touchstart"];
-    evs.forEach(e => window.addEventListener(e, arm));
-    arm();
-    return () => {
-      clearTimeout(timer);
-      evs.forEach(e => window.removeEventListener(e, arm));
-    };
+    if (!user) { setIdleUntil(0); return; }
+    const LIMIT = IB_IDLE_MIN * 60000, WARN = 60000, KEY = "ibase_last_active";
+    let last = Date.now(), lastWrite = 0;
+    const mark = () => { last = Date.now(); if (last - lastWrite > 5000) { lastWrite = last; try { localStorage.setItem(KEY, String(last)); } catch (e) {} } };
+    idleKick.current = () => { lastWrite = 0; mark(); setIdleUntil(0); };
+    const lastAny = () => { let s0 = 0; try { s0 = Number(localStorage.getItem(KEY)) || 0; } catch (e) {} return Math.max(last, s0); };
+    lastWrite = 0; mark();
+    const evs = ["mousemove", "mousedown", "keydown", "click", "touchstart", "wheel", "scroll"];
+    evs.forEach(e => window.addEventListener(e, mark, { passive: true, capture: true }));
+    const tick = setInterval(() => {
+      const la = lastAny(), idle = Date.now() - la;
+      if (idle >= LIMIT) { clearInterval(tick); setIdleUntil(0); ibSignOut("idle"); return; }
+      const nu = idle >= LIMIT - WARN ? la + LIMIT : 0;
+      setIdleUntil(p => nu === 0 ? 0 : p && Math.abs(p - nu) < 1500 ? p : nu);
+    }, 1000);
+    return () => { clearInterval(tick); evs.forEach(e => window.removeEventListener(e, mark, { capture: true })); };
   }, [!!user]);
+  // v387: a session that ends on its own (not the Logout button, not inactivity) also gets a notice
+  const wasSignedIn = React.useRef(false);
+  useEffect(() => {
+    if (user) { wasSignedIn.current = true; try { sessionStorage.removeItem("ibase_signout_reason"); } catch (e) {} return; }
+    if (user === null && wasSignedIn.current) {
+      wasSignedIn.current = false;
+      if (!ibSignOutReason()) { try { sessionStorage.setItem("ibase_signout_reason", JSON.stringify({ r: "ended", t: Date.now() })); window.dispatchEvent(new CustomEvent("ib-signout-reason")); } catch (e) {} }
+    }
+  }, [user]);
   // Audit: record each successful sign-in (immutable trail).
   const lastAuditedUid = useRef(null);
   useEffect(() => {
@@ -23672,8 +24149,8 @@ function App() {
     }
   }, user.email), /*#__PURE__*/React.createElement("button", {
     style: btnSt("var(--c-border)", "var(--c-text2)"),
-    onClick: () => auth.signOut()
-  }, "🚪 Logout")))), /*#__PURE__*/React.createElement("div", {
+    onClick: () => ibSignOut("manual")
+  }, "🚪 Logout"), idleUntil ? /*#__PURE__*/React.createElement(IbIdleWarning, { until: idleUntil, onStay: () => { if (idleKick.current) idleKick.current(); } }) : null))), /*#__PURE__*/React.createElement("div", {
     style: {
       width: "100%",
       padding: "20px 26px"
