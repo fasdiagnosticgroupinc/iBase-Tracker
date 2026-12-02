@@ -642,6 +642,12 @@
   .ib-siderail{bottom:var(--ib-vvb,0px)!important} /* sits on the visible bottom edge even when the page is a little wider than the phone */
   .ib-siderail:not(.ib-dock-open){width:auto!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important;height:auto!important;padding:2px 10px!important;border-radius:16px 16px 0 0!important;border:1px solid var(--c-border)!important;border-bottom:none!important;overflow:visible!important}
 }
+/* v390: while closed the bar has no background at all — just the ••• (with a ring + shadow so it reads on any page).
+   The bar's background comes back when it opens (mouse hover, or a click / tap on •••). */
+.ib-siderail:not(.ib-dock-open){background:transparent!important;border-color:transparent!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.ib-dock-dots{gap:8px;padding:12px 16px;min-width:64px;min-height:44px;color:var(--c-text);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.ib-dock-dots i{width:12px;height:12px;box-shadow:0 0 0 2px color-mix(in srgb,var(--c-bg) 75%,transparent),0 2px 7px rgba(0,0,0,.5)}
+.ib-dock-dots:active{transform:scale(.92)}
 </style>
 </head><body>
 <div id="root"></div>
@@ -651,7 +657,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v389";
+  window.__IBASE_BUILD = "v390";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -3789,7 +3795,7 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v389"), why ? /*#__PURE__*/React.createElement("div", {
+  }, "version: v390"), why ? /*#__PURE__*/React.createElement("div", {
     className: "ib-signout-notice", role: "status",
     style: { position: "relative", margin: "-12px 0 18px", padding: "10px 30px 10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.45, textAlign: "left", border: "1px solid " + (why.r === "manual" ? "#38bdf855" : "#fbbf2466"), background: why.r === "manual" ? "rgba(56,189,248,.10)" : "rgba(251,191,36,.10)", color: "var(--c-text2)" }
   }, /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: 12.5, color: why.r === "manual" ? "#38bdf8" : "#fbbf24", marginBottom: 2 } }, why.r === "idle" ? "\ud83d\udd12 Your session expired due to inactivity" : why.r === "manual" ? "\ud83d\udc4b You have been logged out" : "\ud83d\udd12 Your session has ended"), why.r === "idle" ? "You were signed out automatically after " + IB_IDLE_MIN + " minutes without activity, to keep iBase secure. Please sign in again." : why.r === "manual" ? "You signed out of iBase. Sign in again to continue." : "Please sign in again to continue.", /*#__PURE__*/React.createElement("span", { style: { display: "block", fontSize: 10.5, color: "var(--c-text5)", marginTop: 3 } }, "at " + fmtManilaTime(new Date(why.t)).replace(/:\d\d(\s?[AP]M)$/i, "$1") + " (Manila time)"), /*#__PURE__*/React.createElement("button", {
@@ -24446,8 +24452,15 @@ function App() {
     }
   }, /*#__PURE__*/React.createElement("button", {
     type: "button", className: "ib-dock-dots", "aria-label": "Show the tabs", title: "Tabs \u2014 hover (or tap) to open",
+    onPointerUp: e => { // v390: finger / pen tap toggles right away (phones, tablets)
+      if (e.pointerType === "mouse") return;
+      const bar = e.currentTarget.parentElement;
+      bar.__ibHold = false; bar.__ibTapAt = Date.now();
+      ibDockOpen(bar, !bar.classList.contains("ib-dock-open"));
+    },
     onClick: e => {
       const bar = e.currentTarget.parentElement, kb = e.detail === 0;
+      if (bar.__ibTapAt && Date.now() - bar.__ibTapAt < 800) { bar.__ibTapAt = 0; return; } // already handled by the tap
       bar.__ibHold = false;
       ibDockOpen(bar, !bar.classList.contains("ib-dock-open"));
       if (kb) setTimeout(() => { const a = bar.querySelector(".ib-nav-btn.ib-nav-active") || bar.querySelector(".ib-nav-btn"); if (a) a.focus(); }, 0); // keyboard: land on the current tab
