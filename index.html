@@ -664,7 +664,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v392";
+  window.__IBASE_BUILD = "v393";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -2717,10 +2717,27 @@ function retiredStatus(s) {
 }
 const __pmFlagCache = typeof WeakMap !== "undefined" ? new WeakMap() : null;
 function pmFlag(m) {
-  if (m && __pmFlagCache && __pmFlagCache.has(m)) return __pmFlagCache.get(m);
+  // v393: a cached flag is only reused on the SAME day — the flag compares the Next PM's month with
+  // today's month, so yesterday's answer can be wrong today (e.g. "Due This Month" on Nov 30 must
+  // become "Overdue" on Dec 1).
+  const d0 = today();
+  if (m && __pmFlagCache) { const c = __pmFlagCache.get(m); if (c && c.d === d0) return c.r; }
   const r0 = pmFlagUncached(m);
-  if (m && __pmFlagCache) __pmFlagCache.set(m, r0);
+  if (m && __pmFlagCache) __pmFlagCache.set(m, { d: d0, r: r0 });
   return r0;
+}
+// v393: today's date (local calendar day) as React state — changes when the day rolls over while the
+// app is open (checked every 30 s and whenever the tab/window comes back into view).
+function useIbToday() {
+  const [d, setD] = React.useState(today);
+  React.useEffect(() => {
+    const chk = () => { const t = today(); setD(p => p === t ? p : t); };
+    const id = setInterval(chk, 30000);
+    const vis = () => { if (!document.hidden) chk(); };
+    document.addEventListener("visibilitychange", vis); window.addEventListener("focus", chk);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", vis); window.removeEventListener("focus", chk); };
+  }, []);
+  return d;
 }
 function pmFlagUncached(m) {
   // v127 getPMFlag, faithfully: retirement silences reminders; weekly is
@@ -3802,7 +3819,7 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v392"), why ? /*#__PURE__*/React.createElement("div", {
+  }, "version: v393"), why ? /*#__PURE__*/React.createElement("div", {
     className: "ib-signout-notice", role: "status",
     style: { position: "relative", margin: "-12px 0 18px", padding: "10px 30px 10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.45, textAlign: "left", border: "1px solid " + (why.r === "manual" ? "#38bdf855" : "#fbbf2466"), background: why.r === "manual" ? "rgba(56,189,248,.10)" : "rgba(251,191,36,.10)", color: "var(--c-text2)" }
   }, /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: 12.5, color: why.r === "manual" ? "#38bdf8" : "#fbbf24", marginBottom: 2 } }, why.r === "idle" ? "\ud83d\udd12 Your session expired due to inactivity" : why.r === "manual" ? "\ud83d\udc4b You have been logged out" : "\ud83d\udd12 Your session has ended"), why.r === "idle" ? "You were signed out automatically after " + IB_IDLE_MIN + " minutes without activity, to keep iBase secure. Please sign in again." : why.r === "manual" ? "You signed out of iBase. Sign in again to continue." : "Please sign in again to continue.", /*#__PURE__*/React.createElement("span", { style: { display: "block", fontSize: 10.5, color: "var(--c-text5)", marginTop: 3 } }, "at " + fmtManilaTime(new Date(why.t)).replace(/:\d\d(\s?[AP]M)$/i, "$1") + " (Manila time)"), /*#__PURE__*/React.createElement("button", {
@@ -24218,7 +24235,12 @@ function App() {
     ...profile,
     isAdmin: !!profile.isAdmin
   } : null;
-  const labs = useCol("labs", !!signedProfile && (pCanTab(signedProfile, "labs", "view") || pCanTab(signedProfile, "overtime", "view") || pCanTab(signedProfile, "dashboard", "view") || pCanTab(signedProfile, "analytics", "view") || pCanTab(signedProfile, "visits", "view")), notify);
+  const labsLive = useCol("labs", !!signedProfile && (pCanTab(signedProfile, "labs", "view") || pCanTab(signedProfile, "overtime", "view") || pCanTab(signedProfile, "dashboard", "view") || pCanTab(signedProfile, "analytics", "view") || pCanTab(signedProfile, "visits", "view")), notify);
+  // v393: PM flags (Overdue / Due This Month / Due Next Month) depend on TODAY. When the date changes
+  // while the app stays open (e.g. Nov 30 → Dec 1), hand every tab a fresh labs list so all flags,
+  // counts and alerts are recalculated for the new day — no reload needed.
+  const ibDay = useIbToday();
+  const labs = React.useMemo(() => Array.isArray(labsLive) ? labsLive.slice() : labsLive, [labsLive, ibDay]);
   // machines added in a laboratory auto-fill from inventory by serial number
   const invForLabs = useCol("inventory", !!signedProfile && pCanTab(signedProfile, "labs", "view"), notify);
   const users = useCol("users", !!signedProfile && signedProfile.isAdmin, notify);
