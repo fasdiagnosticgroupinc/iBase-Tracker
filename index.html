@@ -664,7 +664,7 @@
 (function () {
   var okLibs = (typeof firebase !== "undefined") && (typeof React !== "undefined") && (typeof ReactDOM !== "undefined") && (typeof XLSX !== "undefined");
   window.__IBASE_LIBS_OK = okLibs;
-  window.__IBASE_BUILD = "v394";
+  window.__IBASE_BUILD = "v395";
   if (!okLibs) {
     document.getElementById("root").innerHTML =
       "<div style='max-width:520px;margin:90px auto;padding:30px;background:#16181d;border:1px solid #f8717155;border-radius:16px;font-family:system-ui,sans-serif;color:#e5e7eb;text-align:center'>" +
@@ -3819,7 +3819,7 @@ function Login({
       letterSpacing: 2,
       textTransform: "uppercase"
     }
-  }, "version: v394"), why ? /*#__PURE__*/React.createElement("div", {
+  }, "version: v395"), why ? /*#__PURE__*/React.createElement("div", {
     className: "ib-signout-notice", role: "status",
     style: { position: "relative", margin: "-12px 0 18px", padding: "10px 30px 10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.45, textAlign: "left", border: "1px solid " + (why.r === "manual" ? "#38bdf855" : "#fbbf2466"), background: why.r === "manual" ? "rgba(56,189,248,.10)" : "rgba(251,191,36,.10)", color: "var(--c-text2)" }
   }, /*#__PURE__*/React.createElement("div", { style: { fontWeight: 800, fontSize: 12.5, color: why.r === "manual" ? "#38bdf8" : "#fbbf24", marginBottom: 2 } }, why.r === "idle" ? "\ud83d\udd12 Your session expired due to inactivity" : why.r === "manual" ? "\ud83d\udc4b You have been logged out" : "\ud83d\udd12 Your session has ended"), why.r === "idle" ? "You were signed out automatically after " + IB_IDLE_MIN + " minutes without activity, to keep iBase secure. Please sign in again." : why.r === "manual" ? "You signed out of iBase. Sign in again to continue." : "Please sign in again to continue.", /*#__PURE__*/React.createElement("span", { style: { display: "block", fontSize: 10.5, color: "var(--c-text5)", marginTop: 3 } }, "at " + fmtManilaTime(new Date(why.t)).replace(/:\d\d(\s?[AP]M)$/i, "$1") + " (Manila time)"), /*#__PURE__*/React.createElement("button", {
@@ -4592,7 +4592,7 @@ function DashboardTab({
       label: "Next PM",
       w: 105,
       sv: x => String(x.next || ""),
-      render: x => /*#__PURE__*/React.createElement("span", null, x.next ? fmtDate(x.next) : "—")
+      render: x => x.next ? /*#__PURE__*/React.createElement("span", { style: { fontSize: 11.5, fontWeight: 700, color: DASH_FLAG_COLORS[x.flag] || "var(--c-text4)" } }, "📅 ", fmtDate(x.next)) : /*#__PURE__*/React.createElement("span", { style: { color: "var(--c-text5)" } }, "—") // v395: coloured like its PM Flag
     }, {
       id: "days",
       label: "Days",
